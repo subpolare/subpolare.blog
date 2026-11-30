@@ -34,3 +34,7 @@ History mixes plain summaries with `feat:` and `fix:` prefixes. Write short, act
 ## Configuration & Secrets
 
 Use `.env.example` as a reference; never commit credentials. Poetry does not automatically load `.env`: export required `POSTGRES_*` variables. Keep `PEPIC_UPLOAD_CODE` server-side and mock external uploads in tests.
+
+## Production releases
+
+Push approved changes to `main` and monitor the Blog CI and release workflow. GitHub Actions tests the image and deploys the same digest to the RU primary and COM mirror. See `.agents/skills/deploy/SKILL.md` for rollout order, migration compatibility and failure recovery.

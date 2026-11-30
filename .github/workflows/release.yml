@@ -1,0 +1,74 @@
+name: Blog CI and release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: maptest
+          POSTGRES_PASSWORD: maptest
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n ops/release.sh
+          bash -n ops/release-host.sh
+          node --test frontend/tests/*.test.cjs
+          node --check frontend/static/js/post-editor.js
+          python3 utils/test_docker_context.py
+      - name: Build release image
+        run: docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t blog-ci .
+      - name: Django offline and PostgreSQL suites
+        run: |
+          docker run --rm blog-ci python3 manage.py test --settings=subpolare.test_settings
+          docker run --rm --network host -e MAP_TEST_PORT=5432 -e MAP_TEST_PASSWORD=maptest blog-ci python3 manage.py test posts.integration_tests map.integration_tests users.integration_tests clickers.integration_tests mirrors.integration_tests --settings=subpolare.integration_test_settings --noinput
+      - name: Publish tested image
+        id: publish
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/$GITHUB_REPOSITORY:$GITHUB_SHA"
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag blog-ci "$image"
+          docker push "$image"
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$image")
+          echo "digest=${ref##*@}" >> "$GITHUB_OUTPUT"
+  deploy:
+    if: github.event_name == 'push'
+    needs: test
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    concurrency:
+      group: blog-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Release to RU and COM
+        env:
+          DIGEST: ${{ needs.test.outputs.digest }}
+          BLOG_DEPLOY_KEY: ${{ secrets.BLOG_DEPLOY_KEY }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: bash ops/release.sh
