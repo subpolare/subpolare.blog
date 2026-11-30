@@ -39,7 +39,8 @@ case "$role/$phase" in
     ru/media) "${compose[@]}" exec -T blog_media_sync python3 manage.py mirror_media_sync --once; exit;;
     *) exit 2;;
 esac
-git merge --ff-only "$sha"
+# Static files in the checkout are also served by nginx.
+(umask 022; git merge --ff-only "$sha")
 [[ $(git rev-parse HEAD) == "$sha" ]]
 docker tag "$image" subpolareblog-blog_app:latest
 if [[ $phase == migrate ]]; then
