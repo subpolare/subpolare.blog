@@ -30,6 +30,7 @@ jobs:
       - run: |
           bash -n ops/release.sh
           bash -n ops/release-host.sh
+          bash -n ops/release-ssh.sh
           node --test frontend/tests/*.test.cjs
           node --check frontend/static/js/post-editor.js
           python3 utils/test_docker_context.py
@@ -69,6 +70,7 @@ jobs:
       - name: Release to RU and COM
         env:
           DIGEST: ${{ needs.test.outputs.digest }}
-          BLOG_DEPLOY_KEY: ${{ secrets.BLOG_DEPLOY_KEY }}
+          BLOG_DEPLOY_RU_KEY: ${{ secrets.BLOG_DEPLOY_RU_KEY }}
+          BLOG_DEPLOY_COM_KEY: ${{ secrets.BLOG_DEPLOY_COM_KEY }}
           REGISTRY_TOKEN: ${{ github.token }}
         run: bash ops/release.sh

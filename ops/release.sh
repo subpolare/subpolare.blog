@@ -1,26 +1,39 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-key=$(mktemp)
-trap 'rm -f "$key"' EXIT
-printf '%s\n' "$BLOG_DEPLOY_KEY" > "$key"
-unset BLOG_DEPLOY_KEY
-ssh-keygen -y -f "$key" | ssh-keygen -lf - | cut -d ' ' -f2 | grep -Fx SHA256:s4E0ESgR6leIXWF98WcGkggaTtjwOSujOzPB4dAU7NM
-ru=92.51.38.155
-com=5.181.51.194
-remote() {
-    ssh -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-        -o StrictHostKeyChecking=yes -o UserKnownHostsFile=ops/blog_known_hosts \
-        "subpolare@$1" "$2 $GITHUB_SHA $DIGEST"
+ru_key=$(mktemp)
+com_key=$(mktemp)
+trap 'rm -f -- "$ru_key" "$com_key"' EXIT
+printf '%s\n' "$BLOG_DEPLOY_RU_KEY" > "$ru_key"
+printf '%s\n' "$BLOG_DEPLOY_COM_KEY" > "$com_key"
+unset BLOG_DEPLOY_RU_KEY BLOG_DEPLOY_COM_KEY
+check_key() {
+    ssh-keygen -y -f "$1" | ssh-keygen -lf - | cut -d ' ' -f2 | grep -Fxq "$2"
 }
-for host in "$com" "$ru"; do
-    printf '%s\n%s\n' "$GITHUB_ACTOR" "$REGISTRY_TOKEN" | remote "$host" prepare
+check_key "$ru_key" 'SHA256:6JaFW/NIMO/Bx6xAB28APUpD0DsVJpS4wQ0zj969sqA'
+check_key "$com_key" 'SHA256:fU6mP3Xtjt+BW4p+xSS2rulsAw/je7V/BX1Gwe/7ns0'
+remote() {
+    local host key
+    case "$1" in
+        ru) host=92.51.38.155; key=$ru_key ;;
+        com) host=5.181.51.194; key=$com_key ;;
+        *) return 2 ;;
+    esac
+    local command="$2 $GITHUB_SHA $DIGEST"
+    if [[ $2 == check ]]; then command=check; fi
+    ssh -F /dev/null -T -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+        -o StrictHostKeyChecking=yes -o UserKnownHostsFile=ops/blog_known_hosts \
+        "blog-release@$host" "$command"
+}
+for role in com ru; do
+    remote "$role" check
+    printf '%s\n%s\n' "$GITHUB_ACTOR" "$REGISTRY_TOKEN" | remote "$role" prepare
 done
 unset REGISTRY_TOKEN
-remote "$com" migrate
-remote "$ru" activate
-remote "$com" activate
-remote "$ru" media
+remote com migrate
+remote ru activate
+remote com activate
+remote ru media
 for region in ru com; do
     site="https://subpolare.$region"
     curl -fsS --retry 4 --max-time 15 -b "mirror=$region" "$site/_mirror/health" |
