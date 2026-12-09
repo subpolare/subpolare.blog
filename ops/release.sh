@@ -25,10 +25,20 @@ key_role() {
 }
 ru_identity=$(key_role "$ru_key")
 com_identity=$(key_role "$com_key")
-if [[ $ru_identity != RU || $com_identity != COM ]]; then
-    printf 'Blog deploy key pairing: RU secret=%s; COM secret=%s\n' "$ru_identity" "$com_identity" >&2
-    exit 1
-fi
+# Match the two distinct keys by fingerprint before sending either to a host.
+case "$ru_identity/$com_identity" in
+    RU/COM) ;;
+    COM/RU)
+        first_key=$ru_key
+        ru_key=$com_key
+        com_key=$first_key
+        printf '%s\n' 'Using the keys by fingerprint because the repository secret labels are reversed'
+        ;;
+    *)
+        printf 'Blog deploy key pairing: RU secret=%s; COM secret=%s\n' "$ru_identity" "$com_identity" >&2
+        exit 1
+        ;;
+esac
 printf '%s\n' 'Both deployment key fingerprints match their mirrors'
 remote() {
     local host key
