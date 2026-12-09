@@ -3,15 +3,33 @@ set -euo pipefail
 umask 077
 ru_key=$(mktemp)
 com_key=$(mktemp)
-trap 'rm -f -- "$ru_key" "$com_key"' EXIT
+trap 'rm -f -- "$ru_key" "$com_key" "$ru_key.pub" "$com_key.pub"' EXIT
 printf '%s\n' "$BLOG_DEPLOY_RU_KEY" > "$ru_key"
 printf '%s\n' "$BLOG_DEPLOY_COM_KEY" > "$com_key"
 unset BLOG_DEPLOY_RU_KEY BLOG_DEPLOY_COM_KEY
-check_key() {
-    ssh-keygen -y -f "$1" | ssh-keygen -lf - | cut -d ' ' -f2 | grep -Fxq "$2"
+ru_expected='SHA256:6JaFW/NIMO/Bx6xAB28APUpD0DsVJpS4wQ0zj969sqA'
+com_expected='SHA256:fU6mP3Xtjt+BW4p+xSS2rulsAw/je7V/BX1Gwe/7ns0'
+key_role() {
+    local identity
+    if ! ssh-keygen -y -P '' -f "$1" > "$1.pub" 2>/dev/null; then
+        printf '%s' unreadable
+        return
+    fi
+    identity=$(ssh-keygen -lf "$1.pub" | awk '{print $2}')
+    rm -f -- "$1.pub"
+    case "$identity" in
+        "$ru_expected") printf '%s' RU ;;
+        "$com_expected") printf '%s' COM ;;
+        *) printf '%s' unrelated ;;
+    esac
 }
-check_key "$ru_key" 'SHA256:6JaFW/NIMO/Bx6xAB28APUpD0DsVJpS4wQ0zj969sqA'
-check_key "$com_key" 'SHA256:fU6mP3Xtjt+BW4p+xSS2rulsAw/je7V/BX1Gwe/7ns0'
+ru_identity=$(key_role "$ru_key")
+com_identity=$(key_role "$com_key")
+if [[ $ru_identity != RU || $com_identity != COM ]]; then
+    printf 'Blog deploy key pairing: RU secret=%s; COM secret=%s\n' "$ru_identity" "$com_identity" >&2
+    exit 1
+fi
+printf '%s\n' 'Both deployment key fingerprints match their mirrors'
 remote() {
     local host key
     case "$1" in
