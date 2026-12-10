@@ -168,37 +168,9 @@ git diff --check
 загрузки и сохранность Markdown. База в test settings отключена; фактическая запись
 в PostgreSQL этими тестами не проверяется.
 
-### Деплой владельцем через Git
+### Выпуск на RU и COM
 
-Локально после проверки diff:
-
-```sh
-git status --short
-git diff --check
-git add .env.example README.md frontend/html/posts/edit.html frontend/html/posts/editor-preview.html frontend/static/css/post-editor.css frontend/static/js/post-editor.js frontend/static/js/vendor/easymde frontend/static/js/vendor/inline-attachment frontend/tests/post-editor.test.cjs posts/editor.py posts/forms.py posts/views.py posts/templatetags/posts.py posts/tests.py subpolare/settings.py subpolare/urls.py subpolare/test_settings.py
-git diff --cached --stat
-git commit -m "Add admin Markdown editor with private uploads and server preview"
-git push
-```
-
-На сервере, из каталога проекта (в nginx указан `/srv/subpolare.blog`):
-
-```sh
-cd /srv/subpolare.blog
-git pull --ff-only
-docker compose -f docker-compose.production.yml build blog_app
-docker compose -f docker-compose.production.yml up -d --no-deps blog_app
-```
-
-Перед перезапуском владелец задаёт upload-переменные в серверном `.env`;
-production compose уже подключает его через `env_file`. Новых миграций нет;
-`make docker-run-production` сам выполняет существующий `migrate` при старте.
-Отдельный `collectstatic` для показанной конфигурации nginx не нужен: nginx отдаёт
-`frontend/static/`, обновлённый через Git; этот же каталог смонтирован в контейнер.
-Frontend-сборки нет. Перезапуск нужен для Python-кода и переменных окружения.
-Dockerfile устанавливает зависимости из закоммиченного `poetry.lock`.
-Обновляйте lock-файл локально и проверяйте его до деплоя; сборка не разрешает
-зависимости повторно.
+Согласованные изменения публикуются в `main`. GitHub Actions проверяет образ и выкладывает один digest на оба зеркала. Порядок выпуска, проверок и совместимых миграций описан в [проектном скилле](.agents/skills/deploy/SKILL.md).
 
 ## Карта статей
 
