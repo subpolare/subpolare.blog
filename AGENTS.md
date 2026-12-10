@@ -37,4 +37,4 @@ Use `.env.example` as a reference; never commit credentials. Poetry does not aut
 
 ## Production releases
 
-Push approved changes to `main` and monitor the Blog CI and release workflow. GitHub Actions tests the image and deploys the same digest to the RU primary and COM mirror. See `.agents/skills/deploy/SKILL.md` for rollout order, migration compatibility and failure recovery.
+Open a pull request targeting `main`. Merge it after the required `test` check passes, then monitor the Blog CI and release workflow. GitHub Actions tests the image and deploys the same digest to the RU primary and COM mirror. See `.agents/skills/deploy/SKILL.md` for rollout order, migration compatibility and failure recovery.

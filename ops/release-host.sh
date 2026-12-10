@@ -66,10 +66,17 @@ healthy() {
 }
 
 verify_services() {
-    local ref=$1 id expected service actual
+    local ref=$1 mode=${2:-healthy} id expected service actual
     expected=$(dkr image inspect -f '{{.Id}}' "$ref") || return 1
     for service in "${services[@]}"; do
-        id=$(compose "$ref" ps -q "$service") || return 1
+        id=$(compose "$ref" ps --all -q "$service") || return 1
+        if [[ $mode == recovery ]]; then
+            # Compose recreates missing services. A different image requires operator review.
+            [[ -n $id ]] || continue
+            actual=$(dkr inspect -f '{{.Image}}' "$id") || return 1
+            [[ $actual == "$expected" ]] || return 1
+            continue
+        fi
         [[ -n $id ]] || return 1
         actual=$(dkr inspect -f '{{.Image}} {{.State.Running}} {{.RestartCount}}' "$id") || return 1
         [[ $actual == "$expected true 0" ]] || return 1
@@ -217,7 +224,7 @@ else
     if [[ $phase == abort ]]; then
         # A release may compensate only its own completed switch.
         [[ -f $state/activated && $(<"$state/activated") == "$revision $digest" ]] || exit 0
-        [[ $(repo rev-parse HEAD) == "$revision" ]] && verify_services "$image" ||
+        [[ $(repo rev-parse HEAD) == "$revision" ]] && verify_services "$image" recovery ||
             fail 'Active version changed; operator recovery required'
         [[ -n $previous_image && -n $previous_revision ]] || fail 'Previous release unavailable'
         validate_revision "$previous_revision"
@@ -259,7 +266,11 @@ old_id=$(dkr inspect -f '{{.Image}}' blog_app)
 [[ $old_id =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'Unexpected running blog image'
 [[ $(dkr image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$old_id") == "$old_revision" ]] ||
     fail 'Running application and static checkout revisions differ'
-verify_services "$old_id" || fail 'The current blog services do not share a stable rollback image'
+if [[ $operation == --rollback ]]; then
+    verify_services "$old_id" recovery || fail 'Current service images differ from the recorded application'
+else
+    verify_services "$old_id" || fail 'The current blog services do not share a stable rollback image'
+fi
 if [[ $old_revision == "$revision" && $old_id == "$target_id" ]]; then
     healthy || fail 'Current blog mirror did not pass its health check'
     printf 'Blog mirror %s already serves this release\n' "$role"
