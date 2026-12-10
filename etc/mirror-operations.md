@@ -20,8 +20,8 @@ Deploy policy: `.agents/skills/deploy/SKILL.md`.
   An SSH Match rule disables reverse forwarding for this peer.
 - RU media sync uses a different key `secrets/media/media_sync`. COM accepts it
   only from `92.51.38.155`, with `restrict` and the forced command
-  `/usr/bin/python3 /srv/subpolare.blog/etc/ssh/mirror-media-receive.py`.
-  The receiver accepts only `uploads`, `legacy-images`, `legacy-videos` selectors
+  `/usr/bin/python3 -I /usr/local/libexec/blog-mirror-media-receive.py`.
+  The dedicated login `blog-media-sync` has write access to the three media roots and has no sudo or Docker access. An administrator installs the receiver outside the Git checkout. The receiver accepts only `uploads`, `legacy-images`, `legacy-videos` selectors
   and runs `rrsync -wo -no-del -munge` under their separate real data directories.
   No key can write `/srv/pepic/.env`, application source, or the receiver itself.
   No shell, tunnels, downloads or deletion operations.

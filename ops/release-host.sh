@@ -126,7 +126,7 @@ try:
         "--project-directory", root, "--env-file", str(home / ".env"), "-f", compose_file,
         "run", "--rm", "--no-deps", "-T", "--pull", "never",
         "-e", "POSTGRES_USER", "-e", "POSTGRES_PASSWORD",
-        "-v", str(home / "secrets") + ":/bootstrap:ro", "blog_app",
+        "blog_app",
         "python3", "manage.py", "migrate", "--noinput",
     ], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=300, check=False)
 except (OSError, KeyError, subprocess.TimeoutExpired):
@@ -179,12 +179,12 @@ if [[ $operation == --rollback ]]; then
     image=$previous_image
 else
     IFS= read -r -t 10 -n 180 command || fail 'Missing release request'
-    [[ $command =~ ^(prepare|activate|migrate|media)\ ([0-9a-f]{40})\ (sha256:[0-9a-f]{64})$ ]] ||
+    [[ $command =~ ^(prepare|activate|migrate|media|abort)\ ([0-9a-f]{40})\ (sha256:[0-9a-f]{64})$ ]] ||
         fail 'Invalid release request'
     phase=${BASH_REMATCH[1]} revision=${BASH_REMATCH[2]} digest=${BASH_REMATCH[3]}
     image=$registry@$digest
     case "$role/$phase" in
-        */prepare|*/activate|com/migrate|ru/media) ;;
+        */prepare|*/activate|com/migrate|ru/media|*/abort) ;;
         *) fail 'Phase not allowed for this mirror' ;;
     esac
     if [[ $phase == prepare ]]; then
@@ -204,12 +204,27 @@ else
         [[ $(dkr image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") == "$revision" ]] ||
             fail 'Image revision does not match the release commit'
         compose "$image" config --quiet
+        /usr/bin/rm -f -- "$state/activated"
         printf '%s %s\n' "$revision" "$digest" > "$state/prepared.next"
         /usr/bin/mv -f -- "$state/prepared.next" "$state/prepared"
         printf 'Prepared blog mirror %s\n' "$role"
         exit 0
     fi
     [[ "$(<"$state/prepared")" == "$revision $digest" ]] || fail 'Release has not been prepared'
+    if [[ $phase == abort ]]; then
+        # A release may compensate only its own completed switch.
+        [[ -f $state/activated && $(<"$state/activated") == "$revision $digest" ]] || exit 0
+        [[ $(repo rev-parse HEAD) == "$revision" ]] && verify_services "$image" ||
+            fail 'Active version changed; operator recovery required'
+        [[ -n $previous_image && -n $previous_revision ]] || fail 'Previous release unavailable'
+        validate_revision "$previous_revision"
+        [[ $(dkr image inspect -f '{{.Id}}' "$previous_image") == "sha256:${previous_image##*:}" ]] ||
+            fail 'Rollback image identity changed'
+        switch_release "$previous_revision" "$previous_image" || fail 'Mirror recovery requires operator attention'
+        /usr/bin/rm -f -- "$state/activated"
+        printf 'Recovered previous release on %s\n' "$role"
+        exit 0
+    fi
     validate_revision "$revision"
     if [[ $phase == migrate ]]; then
         guard_migrations "$image"
@@ -254,6 +269,12 @@ recovery_image=$old_tag
 switch_release "$revision" "$image" || fail 'Blog mirror did not pass its post-release checks'
 printf '%s %s\n' "$old_revision" "$old_tag" > "$state/previous.next"
 /usr/bin/mv -f -- "$state/previous.next" "$state/previous"
+if [[ $operation == --ci ]]; then
+    printf '%s %s\n' "$revision" "$digest" > "$state/activated.next"
+    /usr/bin/mv -f -- "$state/activated.next" "$state/activated"
+else
+    /usr/bin/rm -f -- "$state/activated"
+fi
 recovery_revision=
 if [[ -n $previous_image && $previous_image != "$old_tag" && $previous_image != "$image" ]]; then
     dkr image rm "$previous_image" >/dev/null || true
