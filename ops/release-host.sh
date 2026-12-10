@@ -187,16 +187,19 @@ else
         */prepare|*/activate|com/migrate|ru/media|*/abort) ;;
         *) fail 'Phase not allowed for this mirror' ;;
     esac
+    IFS= read -r -t 10 -n 40 attempt || fail 'Missing workflow attempt'
+    IFS= read -r -t 10 -n 81 actor && IFS= read -r -t 10 -n 8193 token ||
+        fail 'Missing registry credentials'
+    [[ $actor =~ ^[a-zA-Z0-9_-]{1,70}(\[bot\])?$ && ${#token} -gt 0 && ${#token} -le 8192 ]] ||
+        fail 'Invalid registry credentials'
+    printf '%s\n' "$token" | /usr/bin/python3 -I /etc/blog-deploy/verify-release.py \
+        "$attempt" "$revision" "$digest" "$role" "$phase" || fail 'Release phase rejected by GitHub verification'
     if [[ $phase == prepare ]]; then
         repo fetch --quiet origin refs/heads/main:refs/remotes/origin/main
         [[ $(repo rev-parse refs/remotes/origin/main) == "$revision" ]] ||
             fail 'Commit is not current main'
         repo merge-base --is-ancestor HEAD "$revision" || fail 'Release is not a fast-forward'
         validate_revision "$revision"
-        IFS= read -r -t 10 -n 81 actor && IFS= read -r -t 10 -n 8193 token ||
-            fail 'Missing registry credentials'
-        [[ $actor =~ ^[a-zA-Z0-9_-]{1,70}(\[bot\])?$ && ${#token} -gt 0 && ${#token} -le 8192 ]] ||
-            fail 'Invalid registry credentials'
         auth=$(/usr/bin/mktemp -d "$state/auth.XXXXXXXX")
         printf '%s' "$token" | dkr --config "$auth" login ghcr.io -u "$actor" --password-stdin >/dev/null
         unset token
