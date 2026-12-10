@@ -10,8 +10,7 @@ compose_file=$config/compose.yml
 registry=ghcr.io/subpolare/subpolare.blog
 rollback_prefix=blog-local/rollback
 auth=
-recovery_revision=
-recovery_image=
+recover_on_exit=0
 
 fail() {
     printf '%s\n' "$*" >&2
@@ -52,7 +51,7 @@ validate_revision() {
 }
 
 healthy() {
-    local response
+    local response attempt
     for ((attempt=0; attempt<24; attempt++)); do
         if response=$(/usr/bin/curl -fsS --noproxy '*' --max-time 5 \
             -H "Host: subpolare.$role" http://127.0.0.1:8022/_mirror/health) &&
@@ -92,14 +91,122 @@ switch_release() {
     healthy && verify_services "$image"
 }
 
+# The journal is committed to disk before either the checkout or a container changes.
+set_record() {
+    local name=$1
+    shift
+    /usr/bin/python3 -I - "$state" "$name" "$@" <<'PYTHON'
+import os
+import sys
+from pathlib import Path
+
+directory = Path(sys.argv[1])
+path = directory / sys.argv[2]
+fields = sys.argv[3:]
+if fields:
+    tmp = path.with_name(path.name + ".next")
+    with tmp.open("w") as out:
+        out.write(" ".join(fields) + "\n")
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(tmp, path)
+elif path.exists():
+    path.unlink()
+fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+try:
+    os.fsync(fd)
+finally:
+    os.close(fd)
+PYTHON
+}
+
+load_pending() {
+    local extra
+    read -r txn_attempt txn_sha txn_ref txn_id saved_sha saved_tag prior_sha prior_tag extra < "$state/pending" || return 1
+    [[ -z $extra && $txn_sha =~ ^[0-9a-f]{40}$ && $txn_id =~ ^sha256:[0-9a-f]{64}$ &&
+        $saved_sha =~ ^[0-9a-f]{40}$ && $saved_tag =~ ^blog-local/rollback:[0-9a-f]{64}$ ]] || return 1
+    if [[ $txn_attempt == admin ]]; then
+        [[ $txn_ref =~ ^blog-local/rollback:[0-9a-f]{64}$ ]] || return 1
+    else
+        [[ $txn_attempt =~ ^[0-9]{1,20}-[0-9]{1,10}$ && $txn_ref == "$registry@"* &&
+            ${txn_ref#*@} =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+    fi
+    [[ ( $prior_sha == - && $prior_tag == - ) ||
+        ( $prior_sha =~ ^[0-9a-f]{40}$ && $prior_tag =~ ^blog-local/rollback:[0-9a-f]{64}$ ) ]]
+}
+
+restore_pending() {
+    local head id actual service old_id labels status
+    load_pending || return 1
+    head=$(repo rev-parse HEAD) || return 1
+    [[ $head == "$saved_sha" || $head == "$txn_sha" ]] || return 1
+    status=$(repo status --porcelain) || return 1
+    [[ -z $status ]] || return 1
+    old_id=sha256:${saved_tag##*:}
+    labels=$(dkr image inspect -f '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$saved_tag") || return 1
+    [[ $labels == "$old_id $saved_sha" ]] || return 1
+    # A partial Compose replacement can leave any mixture of the two recorded images.
+    for service in "${services[@]}"; do
+        id=$(compose "$saved_tag" ps --all -q "$service") || return 1
+        [[ -n $id ]] || continue
+        actual=$(dkr inspect -f '{{.Image}}' "$id") || return 1
+        [[ $actual == "$old_id" || $actual == "$txn_id" ]] || return 1
+    done
+    validate_revision "$saved_sha" || return 1
+    switch_release "$saved_sha" "$saved_tag" || return 1
+    if [[ $prior_sha == - ]]; then
+        set_record previous || return 1
+    else
+        set_record previous "$prior_sha" "$prior_tag" || return 1
+    fi
+    set_record activated || return 1
+    set_record pending || return 1
+}
+
+begin_completed_recovery() {
+    local release_sha=$1 release_digest=$2 release_attempt=$3 released_id
+    [[ -n $previous_image && -n $previous_revision ]] || return 1
+    released_id=$(dkr image inspect -f '{{.Id}}' "$registry@$release_digest") || return 1
+    [[ $released_id =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+    set_record pending "$release_attempt" "$release_sha" "$registry@$release_digest" "$released_id" \
+        "$previous_revision" "$previous_image" "$previous_revision" "$previous_image"
+}
+
+reconcile_before_prepare() {
+    local active_sha active_digest active_attempt extra outcome
+    if [[ -f $state/pending ]]; then
+        load_pending && [[ $txn_attempt != admin ]] || return 1
+        restore_pending || return 1
+        # restore_pending may have restored the earlier rollback pointer.
+        previous_revision= previous_image=
+        if [[ -f $state/previous ]]; then
+            read -r previous_revision previous_image < "$state/previous" || return 1
+        fi
+    fi
+    [[ -f $state/activated ]] || return 0
+    read -r active_sha active_digest active_attempt extra < "$state/activated" || return 1
+    [[ -z $extra && $active_sha =~ ^[0-9a-f]{40}$ && $active_digest =~ ^sha256:[0-9a-f]{64}$ &&
+        $active_attempt =~ ^[0-9]{1,20}-[0-9]{1,10}$ ]] || return 1
+    outcome=$(printf '%s\n' "$token" | /usr/bin/python3 -I "$config/verify-release.py" \
+        --outcome "$active_attempt" "$active_sha") || return 1
+    case "$outcome" in
+        success)
+            [[ $(repo rev-parse HEAD) == "$active_sha" ]] &&
+                verify_services "$registry@$active_digest" && set_record activated ;;
+        recover)
+            begin_completed_recovery "$active_sha" "$active_digest" "$active_attempt" && restore_pending ;;
+        *) return 1 ;;
+    esac
+}
+
 finish() {
     local result=$?
     trap - EXIT
-    if [[ -n $recovery_revision ]]; then
-        if switch_release "$recovery_revision" "$recovery_image"; then
+    if ((recover_on_exit)); then
+        if restore_pending; then
             printf '%s\n' 'Previous application and static files restored' >&2
         else
-            printf '%s\n' 'Automatic recovery requires operator attention' >&2
+            printf '%s\n' 'Recovery incomplete; pending record retained for retry' >&2
             result=1
         fi
     fi
@@ -181,6 +288,11 @@ if [[ -f $state/previous ]]; then
 fi
 
 if [[ $operation == --rollback ]]; then
+    if [[ -f $state/pending ]]; then
+        restore_pending || fail 'Recorded recovery requires operator attention'
+        printf 'Recovered the interrupted switch on %s\n' "$role"
+        exit 0
+    fi
     [[ -n $previous_image ]] || fail 'No recorded previous release'
     revision=$previous_revision
     image=$previous_image
@@ -199,9 +311,10 @@ else
         fail 'Missing registry credentials'
     [[ $actor =~ ^[a-zA-Z0-9_-]{1,70}(\[bot\])?$ && ${#token} -gt 0 && ${#token} -le 8192 ]] ||
         fail 'Invalid registry credentials'
-    printf '%s\n' "$token" | /usr/bin/python3 -I /etc/blog-deploy/verify-release.py \
+    printf '%s\n' "$token" | /usr/bin/python3 -I "$config/verify-release.py" \
         "$attempt" "$revision" "$digest" "$role" "$phase" || fail 'Release phase rejected by GitHub verification'
     if [[ $phase == prepare ]]; then
+        reconcile_before_prepare || fail 'Previous release is unresolved; recovery state retained'
         repo fetch --quiet origin refs/heads/main:refs/remotes/origin/main
         [[ $(repo rev-parse refs/remotes/origin/main) == "$revision" ]] ||
             fail 'Commit is not current main'
@@ -214,27 +327,27 @@ else
         [[ $(dkr image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") == "$revision" ]] ||
             fail 'Image revision does not match the release commit'
         compose "$image" config --quiet
-        /usr/bin/rm -f -- "$state/activated"
-        printf '%s %s\n' "$revision" "$digest" > "$state/prepared.next"
-        /usr/bin/mv -f -- "$state/prepared.next" "$state/prepared"
+        set_record prepared "$revision" "$digest"
         printf 'Prepared blog mirror %s\n' "$role"
         exit 0
     fi
     [[ "$(<"$state/prepared")" == "$revision $digest" ]] || fail 'Release has not been prepared'
     if [[ $phase == abort ]]; then
-        # A release may compensate only its own completed switch.
-        [[ -f $state/activated && $(<"$state/activated") == "$revision $digest" ]] || exit 0
-        [[ $(repo rev-parse HEAD) == "$revision" ]] && verify_services "$image" recovery ||
-            fail 'Active version changed; operator recovery required'
-        [[ -n $previous_image && -n $previous_revision ]] || fail 'Previous release unavailable'
-        validate_revision "$previous_revision"
-        [[ $(dkr image inspect -f '{{.Id}}' "$previous_image") == "sha256:${previous_image##*:}" ]] ||
-            fail 'Rollback image identity changed'
-        switch_release "$previous_revision" "$previous_image" || fail 'Mirror recovery requires operator attention'
-        /usr/bin/rm -f -- "$state/activated"
+        if [[ -f $state/pending ]]; then
+            load_pending && [[ $txn_attempt == "$attempt" && $txn_sha == "$revision" && $txn_ref == "$image" ]] ||
+                fail 'Other pending switch requires its own recovery'
+        else
+            [[ -f $state/activated ]] || exit 0
+            marker=$(<"$state/activated")
+            [[ $marker == "$revision $digest $attempt" || $marker == "$revision $digest" ]] ||
+                fail 'Other active switch requires its own recovery'
+            begin_completed_recovery "$revision" "$digest" "$attempt" || fail 'Previous release unavailable'
+        fi
+        restore_pending || fail 'Mirror recovery incomplete; pending record retained'
         printf 'Recovered previous release on %s\n' "$role"
         exit 0
     fi
+    [[ ! -f $state/pending ]] || fail 'Incomplete switch requires recovery first'
     validate_revision "$revision"
     if [[ $phase == migrate ]]; then
         guard_migrations "$image"
@@ -278,18 +391,20 @@ if [[ $old_revision == "$revision" && $old_id == "$target_id" ]]; then
 fi
 old_tag=$rollback_prefix:${old_id#sha256:}
 dkr tag "$old_id" "$old_tag"
-recovery_revision=$old_revision
-recovery_image=$old_tag
+transaction=admin
+if [[ $operation == --ci ]]; then transaction=$attempt; fi
+set_record pending "$transaction" "$revision" "$image" "$target_id" "$old_revision" "$old_tag" \
+    "${previous_revision:--}" "${previous_image:--}"
+recover_on_exit=1
 switch_release "$revision" "$image" || fail 'Blog mirror did not pass its post-release checks'
-printf '%s %s\n' "$old_revision" "$old_tag" > "$state/previous.next"
-/usr/bin/mv -f -- "$state/previous.next" "$state/previous"
+set_record previous "$old_revision" "$old_tag"
 if [[ $operation == --ci ]]; then
-    printf '%s %s\n' "$revision" "$digest" > "$state/activated.next"
-    /usr/bin/mv -f -- "$state/activated.next" "$state/activated"
+    set_record activated "$revision" "$digest" "$attempt"
 else
-    /usr/bin/rm -f -- "$state/activated"
+    set_record activated
 fi
-recovery_revision=
+set_record pending
+recover_on_exit=0
 if [[ -n $previous_image && $previous_image != "$old_tag" && $previous_image != "$image" ]]; then
     dkr image rm "$previous_image" >/dev/null || true
 fi

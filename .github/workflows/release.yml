@@ -30,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          python3 -m unittest discover -s ops -p 'test_verify_release.py'
+          python3 -m unittest discover -s ops -p 'test_*release*.py'
           bash -n ops/release.sh
           bash -n ops/release-host.sh
           bash -n ops/release-ssh.sh
