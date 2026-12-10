@@ -59,6 +59,17 @@ for role in com ru; do
 done
 unset REGISTRY_TOKEN
 remote com migrate
+restore_mirrors() {
+    local status=$?
+    trap - EXIT
+    if (( status != 0 )); then
+        for role in com ru; do
+            remote "$role" abort || printf 'Operator recovery required for %s\n' "$role" >&2
+        done
+    fi
+    exit "$status"
+}
+trap restore_mirrors EXIT
 remote ru activate
 remote com activate
 remote ru media

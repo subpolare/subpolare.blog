@@ -25,12 +25,12 @@ def _synchronize():
         subprocess.run([
             "rsync", "-rt", "--safe-links", "--no-perms", "--omit-dir-times",
             "--timeout=90", "--exclude=.mirror-synced", "-e", SSH,
-            "--rsync-path=" + target, source, "subpolare@5.181.51.194:./",
+            "--rsync-path=" + target, source, "blog-media-sync@5.181.51.194:./",
         ], check=True, timeout=600)
     marker = Path("/tmp/.mirror-synced")
     marker.write_text(str(int(time.time())))
     subprocess.run(["rsync", "-t", "--timeout=30", "--rsync-path=uploads", "-e", SSH, str(marker),
-                    "subpolare@5.181.51.194:./"], check=True, timeout=60)
+                    "blog-media-sync@5.181.51.194:./"], check=True, timeout=60)
 
 
 class Command(BaseCommand):

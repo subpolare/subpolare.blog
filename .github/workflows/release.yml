@@ -12,7 +12,6 @@ jobs:
     timeout-minutes: 35
     permissions:
       contents: read
-      packages: write
     services:
       postgres:
         image: postgres:15
@@ -22,7 +21,7 @@ jobs:
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
     outputs:
-      digest: ${{ steps.publish.outputs.digest }}
+      image_id: ${{ steps.save.outputs.image_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,6 +39,37 @@ jobs:
         run: |
           docker run --rm blog-ci python3 manage.py test --settings=subpolare.test_settings
           docker run --rm --network host -e MAP_TEST_PORT=5432 -e MAP_TEST_PASSWORD=maptest blog-ci python3 manage.py test posts.integration_tests map.integration_tests users.integration_tests clickers.integration_tests mirrors.integration_tests --settings=subpolare.integration_test_settings --noinput
+      - name: Save tested image
+        if: github.event_name == 'push'
+        id: save
+        run: |
+          echo "image_id=$(docker image inspect --format '{{.Id}}' blog-ci)" >> "$GITHUB_OUTPUT"
+          docker save blog-ci | gzip -1 > "$RUNNER_TEMP/blog-ci.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: blog-ci
+          path: ${{ runner.temp }}/blog-ci.tar.gz
+          retention-days: 1
+  publish:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: blog-ci
+          path: ${{ runner.temp }}
+      - name: Load and verify tested image
+        env:
+          EXPECTED_ID: ${{ needs.test.outputs.image_id }}
+        run: |
+          docker load -i "$RUNNER_TEMP/blog-ci.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' blog-ci)" = "$EXPECTED_ID"
       - name: Publish tested image
         id: publish
         if: github.event_name == 'push'
@@ -53,8 +83,8 @@ jobs:
           ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$image")
           echo "digest=${ref##*@}" >> "$GITHUB_OUTPUT"
   deploy:
-    if: github.event_name == 'push'
-    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: publish
     timeout-minutes: 30
     runs-on: ubuntu-latest
     concurrency:
@@ -69,7 +99,7 @@ jobs:
           persist-credentials: false
       - name: Release to RU and COM
         env:
-          DIGEST: ${{ needs.test.outputs.digest }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
           BLOG_DEPLOY_RU_KEY: ${{ secrets.BLOG_DEPLOY_RU_KEY }}
           BLOG_DEPLOY_COM_KEY: ${{ secrets.BLOG_DEPLOY_COM_KEY }}
           REGISTRY_TOKEN: ${{ github.token }}

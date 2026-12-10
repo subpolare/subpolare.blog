@@ -13,9 +13,13 @@ if sys.argv[1:] not in allowed:
 credentials = dict(line.split("=", 1) for line in (ROOT / "secrets/database.env").read_text().splitlines() if "=" in line)
 environment = os.environ.copy()
 environment.update({name: credentials[name] for name in ("POSTGRES_USER", "POSTGRES_PASSWORD")})
+mounts = []
+if sys.argv[1:] == ["configure_mirror_database", "--target"]:
+    for name in ("application.password", "replication.password"):
+        mounts.extend(["-v", f"{ROOT}/secrets/{name}:/bootstrap/{name}:ro"])
 subprocess.run([
     "docker", "compose", "-p", "subpolareblog", "-f", "docker-compose.mirror.yml",
     "run", "--rm", "--no-deps", "-e", "POSTGRES_USER", "-e", "POSTGRES_PASSWORD",
-    "-v", str(ROOT / "secrets") + ":/bootstrap:ro", "blog_app",
+    *mounts, "blog_app",
     "python3", "manage.py", *sys.argv[1:],
 ], env=environment, check=True)
