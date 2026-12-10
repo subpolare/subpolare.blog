@@ -9,7 +9,7 @@ REPO = "subpolare/subpolare.blog"
 BRANCH = "main"
 WORKFLOW = ".github/workflows/release.yml"
 REQUIRED_JOBS = ("test", "publish")
-APPROVED = {'.github/workflows/release.yml': '5507062cb8ba5b11810d72ae3baf01fcdfd56d52', '.github/workflows/mirror-phase.yml': '8d5fc8f9b18746ebcfeeaff2d69d1236f9e680d7', 'ops/release.sh': '3a22d9abd57822d0c6698e5f47fb3ccc3fc71b0e'}
+APPROVED = {'.github/workflows/release.yml': '6fe1f1d2aa04b420197bb7eacdd7370c408809be', '.github/workflows/mirror-phase.yml': '8d5fc8f9b18746ebcfeeaff2d69d1236f9e680d7', 'ops/release.sh': '3a22d9abd57822d0c6698e5f47fb3ccc3fc71b0e'}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -22,13 +22,9 @@ def require(condition):
         raise ValueError("Release has no matching approval")
 
 
-def verify(attempt, sha, digest, role, phase, get):
-    require(role in ("ru", "com") and phase in ("prepare", "migrate", "activate", "media", "abort"))
+def checked_run(attempt, sha, get):
     require(re.fullmatch(r"[0-9]{1,20}-[0-9]{1,10}", attempt))
-    require(
-        re.fullmatch(r"[0-9a-f]{40}", sha)
-        and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
-    )
+    require(re.fullmatch(r"[0-9a-f]{40}", sha))
     run_id, number = map(int, attempt.split("-"))
     route = f"actions/runs/{run_id}/attempts/{number}"
     run = get(route)
@@ -37,13 +33,26 @@ def verify(attempt, sha, digest, role, phase, get):
         and run["run_attempt"] == number
         and run["head_sha"] == sha
         and run["head_branch"] == BRANCH
-        and run["status"] == "in_progress"
         and run["event"] == "push"
         and run["repository"]["full_name"] == REPO
         and run["head_repository"]["full_name"] == REPO
         and run["path"]
         in (WORKFLOW, WORKFLOW + "@" + BRANCH, WORKFLOW + "@refs/heads/" + BRANCH)
     )
+    return run, route, run_id, number
+
+
+def previous_outcome(attempt, sha, get):
+    run, _, _, _ = checked_run(attempt, sha, get)
+    require(run["status"] == "completed" and isinstance(run["conclusion"], str))
+    return "success" if run["conclusion"] == "success" else "recover"
+
+
+def verify(attempt, sha, digest, role, phase, get):
+    require(role in ("ru", "com") and phase in ("prepare", "migrate", "activate", "media", "abort"))
+    require(re.fullmatch(r"sha256:[0-9a-f]{64}", digest))
+    run, route, run_id, number = checked_run(attempt, sha, get)
+    require(run["status"] == "in_progress")
     for path, blob in APPROVED.items():
         require(get(f"contents/{path}?ref={sha}")["sha"] == blob)
     jobs = get(route + "/jobs?per_page=100")["jobs"]
@@ -88,7 +97,10 @@ def main():
         require(len(body) <= 2_000_000)
         return json.loads(body)
 
-    verify(*sys.argv[1:], get)
+    if len(sys.argv) == 4 and sys.argv[1] == "--outcome":
+        print(previous_outcome(*sys.argv[2:], get))
+    else:
+        verify(*sys.argv[1:], get)
 
 
 if __name__ == "__main__":

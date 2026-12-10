@@ -63,3 +63,12 @@ class ReleaseProofTests(TestCase):
         self.jobs[-1]["status"] = "completed"
         with self.assertRaises(ValueError):
             module.verify("123-1", self.sha, self.digest, "ru", "abort", self.get)
+
+    def test_previous_attempt_must_be_terminal_and_belong_to_this_push(self):
+        for conclusion, expected in (("success", "success"), ("failure", "recover"), ("cancelled", "recover")):
+            self.run_info.update(status="completed", conclusion=conclusion)
+            self.assertEqual(module.previous_outcome("123-1", self.sha, self.get), expected)
+        self.run_info["status"] = "in_progress"
+        with self.assertRaises(ValueError): module.previous_outcome("123-1", self.sha, self.get)
+        self.run_info.update(status="completed", event="pull_request")
+        with self.assertRaises(ValueError): module.previous_outcome("123-1", self.sha, self.get)
