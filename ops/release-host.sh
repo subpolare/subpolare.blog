@@ -190,7 +190,9 @@ reconcile_before_prepare() {
     outcome=$(printf '%s\n' "$token" | /usr/bin/python3 -I "$config/verify-release.py" \
         --outcome "$active_attempt" "$active_sha") || return 1
     case "$outcome" in
-        success) set_record activated ;;
+        success)
+            [[ $(repo rev-parse HEAD) == "$active_sha" ]] &&
+                verify_services "$registry@$active_digest" && set_record activated ;;
         recover)
             begin_completed_recovery "$active_sha" "$active_digest" "$active_attempt" && restore_pending ;;
         *) return 1 ;;

@@ -192,3 +192,10 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.run_phase("migrate", ok=False)
         self.assertFalse((self.state / "pending").exists())
+
+    def test_prepare_keeps_a_completed_record_if_the_live_image_changed(self):
+        self.run_phase("activate")
+        (self.state / "blog_maintenance").write_text("sha256:" + "d"*64)
+        self.run_phase("prepare", attempt="124-1", sha=OTHER, ok=False)
+        self.assertTrue((self.state / "activated").exists())
+        self.assertEqual((self.state / "prepared").read_text().strip(), f"{NEW} {DIGEST}")
