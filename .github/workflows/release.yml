@@ -6,6 +6,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: blog-release-${{ github.event_name == 'push' && 'production' || github.event.pull_request.number }}
+  cancel-in-progress: false
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -27,6 +30,7 @@ jobs:
         with:
           persist-credentials: false
       - run: |
+          python3 -m unittest discover -s ops -p 'test_verify_release.py'
           bash -n ops/release.sh
           bash -n ops/release-host.sh
           bash -n ops/release-ssh.sh
@@ -82,25 +86,122 @@ jobs:
           docker push "$image"
           ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$image")
           echo "digest=${ref##*@}" >> "$GITHUB_OUTPUT"
-  deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: publish
-    timeout-minutes: 30
-    runs-on: ubuntu-latest
-    concurrency:
-      group: blog-production
-      cancel-in-progress: false
+  prepare-com:
+    needs: [publish]
+    uses: ./.github/workflows/mirror-phase.yml
     permissions:
       contents: read
+      actions: read
       packages: read
+    with:
+      role: com
+      phase: prepare
+      digest: ${{ needs.publish.outputs.digest }}
+    secrets:
+      mirror_key: ${{ secrets.BLOG_DEPLOY_RU_KEY }}
+  prepare-ru:
+    needs: [publish]
+    uses: ./.github/workflows/mirror-phase.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    with:
+      role: ru
+      phase: prepare
+      digest: ${{ needs.publish.outputs.digest }}
+    secrets:
+      mirror_key: ${{ secrets.BLOG_DEPLOY_COM_KEY }}
+  migrate-com:
+    needs: [publish, prepare-com, prepare-ru]
+    uses: ./.github/workflows/mirror-phase.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    with:
+      role: com
+      phase: migrate
+      digest: ${{ needs.publish.outputs.digest }}
+    secrets:
+      mirror_key: ${{ secrets.BLOG_DEPLOY_RU_KEY }}
+  activate-ru:
+    needs: [publish, migrate-com]
+    uses: ./.github/workflows/mirror-phase.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    with:
+      role: ru
+      phase: activate
+      digest: ${{ needs.publish.outputs.digest }}
+    secrets:
+      mirror_key: ${{ secrets.BLOG_DEPLOY_COM_KEY }}
+  activate-com:
+    needs: [publish, activate-ru]
+    uses: ./.github/workflows/mirror-phase.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    with:
+      role: com
+      phase: activate
+      digest: ${{ needs.publish.outputs.digest }}
+    secrets:
+      mirror_key: ${{ secrets.BLOG_DEPLOY_RU_KEY }}
+  media-ru:
+    needs: [publish, activate-com]
+    uses: ./.github/workflows/mirror-phase.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    with:
+      role: ru
+      phase: media
+      digest: ${{ needs.publish.outputs.digest }}
+    secrets:
+      mirror_key: ${{ secrets.BLOG_DEPLOY_COM_KEY }}
+  verify-mirrors:
+    needs: media-ru
+    runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Release to RU and COM
-        env:
-          DIGEST: ${{ needs.publish.outputs.digest }}
-          BLOG_DEPLOY_RU_KEY: ${{ secrets.BLOG_DEPLOY_RU_KEY }}
-          BLOG_DEPLOY_COM_KEY: ${{ secrets.BLOG_DEPLOY_COM_KEY }}
-          REGISTRY_TOKEN: ${{ github.token }}
-        run: bash ops/release.sh
+      - name: Check both mirrors
+        run: |
+          for region in ru com; do
+            site="https://subpolare.$region"
+            curl -fsS --retry 4 --max-time 15 -b "mirror=$region" "$site/_mirror/health" |
+              jq -e --arg region "$region" '.region == $region and .ready and .readable and .replication_fresh and .media_fresh'
+            curl -fsS --max-time 20 -b "mirror=$region" "$site/" -o /dev/null
+          done
+  recover-com:
+    needs: [publish, activate-ru, verify-mirrors]
+    if: always() && needs.publish.result == 'success' && needs.activate-ru.result != 'skipped' && needs.verify-mirrors.result != 'success'
+    uses: ./.github/workflows/mirror-phase.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    with:
+      role: com
+      phase: abort
+      digest: ${{ needs.publish.outputs.digest }}
+    secrets:
+      mirror_key: ${{ secrets.BLOG_DEPLOY_RU_KEY }}
+  recover-ru:
+    needs: [publish, activate-ru, verify-mirrors]
+    if: always() && needs.publish.result == 'success' && needs.activate-ru.result != 'skipped' && needs.verify-mirrors.result != 'success'
+    uses: ./.github/workflows/mirror-phase.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    with:
+      role: ru
+      phase: abort
+      digest: ${{ needs.publish.outputs.digest }}
+    secrets:
+      mirror_key: ${{ secrets.BLOG_DEPLOY_COM_KEY }}
