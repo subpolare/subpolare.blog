@@ -55,3 +55,11 @@ class ReleaseProofTests(TestCase):
     def test_failed_or_previous_attempt(self):
         self.jobs[1]["run_attempt"]=2
         with self.assertRaises(ValueError): self.verify()
+
+    def test_own_recovery_after_main_advances(self):
+        self.branch = "f" * 40
+        self.jobs[-1]["name"] = "recover-ru / abort ru " + self.digest
+        module.verify("123-1", self.sha, self.digest, "ru", "abort", self.get)
+        self.jobs[-1]["status"] = "completed"
+        with self.assertRaises(ValueError):
+            module.verify("123-1", self.sha, self.digest, "ru", "abort", self.get)

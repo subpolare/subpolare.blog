@@ -64,7 +64,9 @@ def verify(attempt, sha, digest, role, phase, get):
             for j in jobs
         )
     )
-    require(get("git/ref/heads/" + BRANCH)["object"]["sha"] == sha)
+    # Compensation restores only the recorded activation for this revision and digest.
+    if phase != "abort":
+        require(get("git/ref/heads/" + BRANCH)["object"]["sha"] == sha)
 
 
 def main():
