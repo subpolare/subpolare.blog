@@ -9,7 +9,7 @@ REPO = "subpolare/subpolare.blog"
 BRANCH = "main"
 WORKFLOW = ".github/workflows/release.yml"
 REQUIRED_JOBS = ("test", "publish")
-APPROVED = {'.github/workflows/release.yml': '6fe1f1d2aa04b420197bb7eacdd7370c408809be', '.github/workflows/mirror-phase.yml': '8d5fc8f9b18746ebcfeeaff2d69d1236f9e680d7', 'ops/release.sh': '3a22d9abd57822d0c6698e5f47fb3ccc3fc71b0e'}
+APPROVED = {'.github/workflows/release.yml': '3e39d62996a6039e09a03e887fc1dc32448c248a', '.github/workflows/mirror-phase.yml': 'c85261081f9113e3971fc7b96878c1467f14e6a0', 'ops/release.sh': '92a6a787f4429c846aa28ce99cfa3b87be785a34'}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -43,13 +43,22 @@ def checked_run(attempt, sha, get):
 
 
 def previous_outcome(attempt, sha, get):
-    run, _, _, _ = checked_run(attempt, sha, get)
+    run, route, run_id, number = checked_run(attempt, sha, get)
     require(run["status"] == "completed" and isinstance(run["conclusion"], str))
-    return "success" if run["conclusion"] == "success" else "recover"
+    if run["conclusion"] == "success":
+        return "success"
+    # A maintenance job can be cancelled after the actual release succeeded.
+    # Preserve the verified pair only for this exact push, attempt and job.
+    jobs = get(route + "/jobs?per_page=100")["jobs"]
+    if any(j["name"] == "verify-mirrors" and j["head_sha"] == sha
+           and j["run_id"] == run_id and j.get("run_attempt") == number
+           and j["status"] == "completed" and j["conclusion"] == "success" for j in jobs):
+        return "success"
+    return "recover"
 
 
 def verify(attempt, sha, digest, role, phase, get):
-    require(role in ("ru", "com") and phase in ("prepare", "migrate", "activate", "media", "abort"))
+    require(role in ("ru", "com") and phase in ("prepare", "migrate", "activate", "media", "abort", "finish"))
     require(re.fullmatch(r"sha256:[0-9a-f]{64}", digest))
     run, route, run_id, number = checked_run(attempt, sha, get)
     require(run["status"] == "in_progress")
@@ -65,6 +74,16 @@ def verify(attempt, sha, digest, role, phase, get):
     ]
     for name in REQUIRED_JOBS:
         require(any(j["name"] == name and j["conclusion"] == "success" for j in jobs))
+    if phase == "finish":
+        require(
+            any(
+                j["name"] == "verify-mirrors"
+                and j["status"] == "completed"
+                and j["conclusion"] == "success"
+                and j.get("run_attempt") == number
+                for j in jobs
+            )
+        )
     caller = ("recover" if phase == "abort" else phase) + "-" + role
     job_name = f"{caller} / {phase} {role} {digest}"
     require(

@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import subprocess
 from unittest import TestCase
 
 path=Path(__file__).with_name("verify-release.py")
@@ -40,6 +41,41 @@ class ReleaseProofTests(TestCase):
     def test_match(self):
         self.verify()
 
+    def test_pins_match_reviewed_release_files(self):
+        for filename, approved in module.APPROVED.items():
+            with self.subTest(filename=filename):
+                blob = subprocess.check_output(
+                    ["git", "hash-object", str(path.parent.parent / filename)], text=True
+                ).strip()
+                self.assertEqual(blob, approved)
+
+    def test_finish_requires_successful_mirror_verification_in_this_attempt(self):
+        def finish():
+            module.verify("123-1", self.sha, self.digest, "ru", "finish", self.get)
+
+        self.jobs[-1]["name"] = "finish-ru / finish ru " + self.digest
+        with self.assertRaises(ValueError):
+            finish()
+        proof = dict(self.jobs[0], name="verify-mirrors")
+        for change in (
+            {"conclusion": "failure"}, {"conclusion": "skipped"}, {"status": "in_progress"},
+            {"run_attempt": 2}, {"run_id": 124}, {"head_sha": "f" * 40},
+        ):
+            with self.subTest(change=change):
+                self.jobs.append(dict(proof, **change))
+                with self.assertRaises(ValueError):
+                    finish()
+                self.jobs.pop()
+        self.jobs.append(proof)
+        finish()
+        self.jobs[-2]["name"] = "finish-com / finish com " + self.digest
+        with self.assertRaises(ValueError):
+            finish()
+        module.verify("123-1", self.sha, self.digest, "com", "finish", self.get)
+        self.branch = "f" * 40
+        with self.assertRaises(ValueError):
+            module.verify("123-1", self.sha, self.digest, "com", "finish", self.get)
+
     def test_wrong_digest_or_role(self):
         self.jobs[-1]["name"]="activate-com / activate com "+self.digest
         with self.assertRaises(ValueError): self.verify()
@@ -63,6 +99,13 @@ class ReleaseProofTests(TestCase):
         self.jobs[-1]["status"] = "completed"
         with self.assertRaises(ValueError):
             module.verify("123-1", self.sha, self.digest, "ru", "abort", self.get)
+
+    def test_cancelled_maintenance_keeps_a_verified_pair_only_for_that_attempt(self):
+        self.run_info.update(status="completed", conclusion="cancelled")
+        self.jobs.append(dict(self.jobs[0], name="verify-mirrors"))
+        self.assertEqual(module.previous_outcome("123-1", self.sha, self.get), "success")
+        self.jobs[-1]["run_attempt"] = 2
+        self.assertEqual(module.previous_outcome("123-1", self.sha, self.get), "recover")
 
     def test_previous_attempt_must_be_terminal_and_belong_to_this_push(self):
         for conclusion, expected in (("success", "success"), ("failure", "recover"), ("cancelled", "recover")):

@@ -159,6 +159,7 @@ restore_pending() {
     else
         set_record previous "$prior_sha" "$prior_tag" || return 1
     fi
+    set_record care-candidate || return 1
     set_record activated || return 1
     set_record pending || return 1
 }
@@ -214,6 +215,43 @@ finish() {
         /usr/bin/rm -rf -- "$auth"
     fi
     exit "$result"
+}
+
+finish_maintenance() {
+    local marker old_candidate current_id rollback_labels
+    [[ ! -e $state/pending && ! -L $state/pending ]] || fail 'Unresolved deployment journal'
+    # A full rerun may have made no switch. Completed work is also a no-op.
+    if [[ ! -f $state/care-candidate ]]; then
+        printf 'No outstanding maintenance on %s\n' "$role"
+        return 0
+    fi
+    [[ -f $state/activated && $(<"$state/activated") == "$revision $digest $attempt" ]] ||
+        fail 'Maintenance requires this exact activation'
+    marker=$(<"$state/care-candidate")
+    old_candidate=${marker##* }
+    [[ $marker == "$revision $digest $attempt $old_candidate" &&
+        ( $old_candidate == - || $old_candidate =~ ^blog-local/rollback:[0-9a-f]{64}$ ) ]] ||
+        fail 'Maintenance journal does not match this activation'
+    [[ $(repo rev-parse HEAD) == "$revision" && -n $previous_image &&
+        $(<"$state/previous") == "$previous_revision $previous_image" ]] ||
+        fail 'Unexpected checkout or rollback state'
+    current_id=$(dkr image inspect -f '{{.Id}}' "$image")
+    rollback_labels=$(dkr image inspect -f '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$previous_image")
+    [[ $current_id =~ ^sha256:[0-9a-f]{64}$ &&
+        $(dkr image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") == "$revision" &&
+        $rollback_labels == "sha256:${previous_image##*:} $previous_revision" &&
+        $previous_image != "$rollback_prefix:${current_id#sha256:}" &&
+        $old_candidate != "$previous_image" && $old_candidate != "$rollback_prefix:${current_id#sha256:}" ]] ||
+        fail 'Unexpected active, rollback or maintenance image'
+    healthy && verify_services "$image" || fail 'Maintenance requires a healthy active release'
+
+    # The deployment lock is still held. Only the installed helper can retire a tag.
+    if /usr/bin/timeout 80 /usr/bin/python3 -I /usr/local/libexec/release-care.py \
+            "blog-$role" "$revision" "$old_candidate" "$peer_care" </dev/null; then
+        set_record care-candidate
+    else
+        printf '::warning::Maintenance incomplete on %s. Candidate retained for retry.\n' "$role" >&2
+    fi
 }
 
 guard_migrations() {
@@ -298,12 +336,12 @@ if [[ $operation == --rollback ]]; then
     image=$previous_image
 else
     IFS= read -r -t 10 -n 180 command || fail 'Missing release request'
-    [[ $command =~ ^(prepare|activate|migrate|media|abort)\ ([0-9a-f]{40})\ (sha256:[0-9a-f]{64})$ ]] ||
+    [[ $command =~ ^(prepare|activate|migrate|media|abort|finish)\ ([0-9a-f]{40})\ (sha256:[0-9a-f]{64})$ ]] ||
         fail 'Invalid release request'
     phase=${BASH_REMATCH[1]} revision=${BASH_REMATCH[2]} digest=${BASH_REMATCH[3]}
     image=$registry@$digest
     case "$role/$phase" in
-        */prepare|*/activate|com/migrate|ru/media|*/abort) ;;
+        */prepare|*/activate|com/migrate|ru/media|*/abort|*/finish) ;;
         *) fail 'Phase not allowed for this mirror' ;;
     esac
     IFS= read -r -t 10 -n 40 attempt || fail 'Missing workflow attempt'
@@ -349,6 +387,16 @@ else
     fi
     [[ ! -f $state/pending ]] || fail 'Incomplete switch requires recovery first'
     validate_revision "$revision"
+    if [[ $phase == finish ]]; then
+        unset token
+        peer_care=unknown
+        if [[ $role == com ]]; then
+            IFS= read -r -t 5 -n 16 peer_care || fail 'Missing peer status'
+            case "$peer_care" in ok|warning|critical|failed|unknown) ;; *) fail 'Invalid peer status' ;; esac
+        fi
+        finish_maintenance
+        exit 0
+    fi
     if [[ $phase == migrate ]]; then
         guard_migrations "$image"
         migrate_com "$image"
@@ -399,13 +447,16 @@ recover_on_exit=1
 switch_release "$revision" "$image" || fail 'Blog mirror did not pass its post-release checks'
 set_record previous "$old_revision" "$old_tag"
 if [[ $operation == --ci ]]; then
+    old_candidate=${previous_image:--}
+    if [[ $old_candidate == "$old_tag" || $old_candidate == "$rollback_prefix:${target_id#sha256:}" ]]; then
+        old_candidate=-
+    fi
+    set_record care-candidate "$revision" "$digest" "$attempt" "$old_candidate"
     set_record activated "$revision" "$digest" "$attempt"
 else
+    set_record care-candidate
     set_record activated
 fi
 set_record pending
 recover_on_exit=0
-if [[ -n $previous_image && $previous_image != "$old_tag" && $previous_image != "$image" ]]; then
-    dkr image rm "$previous_image" >/dev/null || true
-fi
 printf 'Verified %s at %s (%s)\n' "$role" "$revision" "$target_id"

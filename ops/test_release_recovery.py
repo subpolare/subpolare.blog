@@ -15,6 +15,9 @@ OTHER = "3" * 40
 OLD_ID = "sha256:" + "a" * 64
 NEW_ID = "sha256:" + "b" * 64
 DIGEST = "sha256:" + "c" * 64
+PREVIOUS_TAG = "blog-local/rollback:" + "a" * 64
+CANDIDATE = "blog-local/rollback:" + "d" * 64
+CARE_COMMAND = "/usr/bin/timeout 80 /usr/bin/python3 -I /usr/local/libexec/release-care.py"
 
 HOST = r'''
 repo() {
@@ -40,7 +43,8 @@ dkr() {
         [[ $3 == login ]] && cat >/dev/null
         return 0
     fi
-    if [[ $1 == tag || ($1 == image && $2 == rm) ]]; then return 0; fi
+    if [[ $1 == tag ]]; then return 0; fi
+    if [[ $1 == image && $2 == rm ]]; then echo "$*" >> "$state/removed"; return 0; fi
     local item=${!#} id
     if [[ $1 == image && $2 == inspect ]]; then
         id=$(image_id "$item")
@@ -73,8 +77,14 @@ compose() {
     *) return 1 ;;
     esac
 }
-healthy() { return 0; }
+healthy() { [[ -z ${BREAK_HEALTH:-} ]]; }
 guard_migrations() { return 0; }
+care() {
+    [[ $# == 4 && -z ${token+x} && -e /dev/fd/9 && ! -e $state/pending ]] || return 1
+    printf '%s %s %s\n' "$1" "$2" "$3" >> "$state/calls"
+    printf '%s\n' "$4" >> "$state/care-status"
+    [[ -z ${BREAK_CARE:-} ]]
+}
 '''
 
 
@@ -96,7 +106,7 @@ class RecoveryTests(unittest.TestCase):
             "if sys.argv[1] == '--outcome':\n"
             "    assert sys.argv[2] == '123-1'\n"
             "    print(os.environ['OUTCOME'])\n"
-            "else: assert sys.argv[-2:] == ['ru',os.environ['ALLOW_PHASE']]\n"
+            "else: assert sys.argv[-2:] == [os.environ['ALLOW_ROLE'],os.environ['ALLOW_PHASE']]\n"
         )
         (self.state / "head").write_text(OLD + "\n")
         (self.state / "dirty").touch()
@@ -112,21 +122,91 @@ class RecoveryTests(unittest.TestCase):
         a = script.index("install_state=$(")
         script = script[:a] + script[script.index("IFS= read -r role", a):]
         script = script.replace("/usr/bin/flock -w 30 9", "true")
+        self.assertEqual(script.count(CARE_COMMAND), 1)
+        script = script.replace(CARE_COMMAND, "care")
         script = script.replace("/usr/bin/python3 -I", '"' + sys.executable + '" -I')
         script = script.replace("/usr/bin/rm", shutil.which("rm"))
         self.controller = self.root / "controller"
         self.controller.write_text(script)
 
+    def tearDown(self):
+        self.assertFalse((self.state / "removed").exists(), "The controller must never retire images directly")
+
     def run_phase(self, phase, *, attempt="123-1", sha=NEW, ok=True, **options):
         env = {**os.environ, "TEST_ROOT": str(self.root), "OLD_SHA": OLD,
                "REMOTE_SHA": sha, "OLD_ID": OLD_ID, "NEW_ID": NEW_ID,
+               "ALLOW_ROLE": (self.root / "config/role").read_text().strip(),
                "ALLOW_PHASE": phase, "OUTCOME": "success", **options}
         result = subprocess.run(
             ["bash", str(self.controller), "--rollback" if phase == "admin" else "--ci"],
-            input=f"{phase} {sha} {DIGEST}\n{attempt}\nactor\nfixture\n", env=env,
+            input=f"{phase} {sha} {DIGEST}\n{attempt}\nactor\nfixture\n{options.get('PEER_CARE', 'unknown')}\n", env=env,
             capture_output=True, text=True, timeout=10,
         )
         self.assertEqual(result.returncode == 0, ok, result.stderr)
+        return result
+
+    def test_only_finish_delegates_the_former_rollback_tag_and_replay_is_safe(self):
+        (self.state / "previous").write_text(f"{OTHER} {CANDIDATE}\n")
+        self.run_phase("activate")
+        self.assertEqual((self.state / "care-candidate").read_text(), f"{NEW} {DIGEST} 123-1 {CANDIDATE}\n")
+        self.assertFalse((self.state / "calls").exists())
+        self.run_phase("finish")
+        self.run_phase("finish")
+        self.assertEqual((self.state / "calls").read_text(), f"blog-ru {NEW} {CANDIDATE}\n")
+        self.assertFalse((self.state / "care-candidate").exists())
+        self.assertEqual((self.state / "previous").read_text(), f"{OLD} {PREVIOUS_TAG}\n")
+        self.assertEqual((self.state / "activated").read_text(), f"{NEW} {DIGEST} 123-1\n")
+
+    def test_com_finish_without_an_older_tag(self):
+        (self.root / "config/role").write_text("com\n")
+        (self.state / "blog_views_sync").write_text(OLD_ID + "\n")
+        self.run_phase("activate")
+        self.run_phase("finish", PEER_CARE="unrecognized", ok=False)
+        self.run_phase("finish", PEER_CARE="warning")
+        self.assertEqual((self.state / "care-status").read_text(), "warning\n")
+        self.assertEqual((self.state / "calls").read_text(), f"blog-com {NEW} -\n")
+
+    def test_maintenance_failure_keeps_the_release_and_record_for_an_authorized_retry(self):
+        (self.state / "previous").write_text(f"{OTHER} {CANDIDATE}\n")
+        self.run_phase("activate")
+        result = self.run_phase("finish", BREAK_CARE="yes")
+        self.assertIn("::warning::", result.stderr)
+        self.assertTrue((self.state / "care-candidate").exists())
+        self.assertFalse((self.state / "pending").exists())
+        self.assertEqual((self.state / "blog_app").read_text().strip(), NEW_ID)
+        self.run_phase("finish")
+        self.assertEqual((self.state / "calls").read_text(), f"blog-ru {NEW} {CANDIDATE}\n" * 2)
+
+    def test_finish_refuses_stale_journals_unhealthy_services_and_protected_tags(self):
+        self.run_phase("activate")
+        self.run_phase("finish", attempt="123-2", ok=False)
+        self.run_phase("finish", BREAK_HEALTH="yes", ok=False)
+        (self.state / "pending").touch()
+        self.run_phase("finish", ok=False)
+        (self.state / "pending").unlink()
+        for name, value in (
+            ("head", OTHER), ("prepared", f"{OTHER} {DIGEST}"), ("activated", f"{NEW} {DIGEST}"),
+            ("blog_previews", OLD_ID), ("previous", f"{OTHER} {PREVIOUS_TAG}"),
+            ("care-candidate", f"{NEW} {DIGEST} 123-2 {CANDIDATE}"),
+            ("care-candidate", f"{NEW} {DIGEST} 123-1 {PREVIOUS_TAG}"),
+            ("care-candidate", f"{NEW} {DIGEST} 123-1 blog-local/rollback:" + "b" * 64),
+            ("care-candidate", f"{NEW} {DIGEST} 123-1 {CANDIDATE} extra"),
+        ):
+            with self.subTest(name=name, value=value):
+                path = self.state / name
+                original = path.read_text()
+                path.write_text(value + "\n")
+                self.run_phase("finish", ok=False)
+                path.write_text(original)
+        self.assertFalse((self.state / "calls").exists())
+
+    def test_manual_rollback_never_runs_maintenance(self):
+        (self.state / "previous").write_text(f"{OTHER} {CANDIDATE}\n")
+        self.run_phase("activate")
+        self.run_phase("admin")
+        self.assertEqual((self.state / "head").read_text().strip(), OLD)
+        self.assertFalse((self.state / "care-candidate").exists())
+        self.assertFalse((self.state / "calls").exists())
 
     def test_secondary_failure_survives_and_repeated_abort_is_idempotent(self):
         self.run_phase("activate", ok=False, BREAK_SWITCH="fail", BREAK_RESTORE="yes")
@@ -166,6 +246,8 @@ class RecoveryTests(unittest.TestCase):
         self.run_phase("activate")
         self.run_phase("prepare", attempt="124-1", sha=OTHER, OUTCOME="recover")
         self.assertEqual((self.state / "head").read_text().strip(), OLD)
+        self.assertFalse((self.state / "care-candidate").exists())
+        self.assertFalse((self.state / "calls").exists())
 
     def test_next_run_and_full_rerun_keep_a_successfully_verified_image(self):
         self.run_phase("activate")
@@ -186,10 +268,11 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse((self.state / "pending").exists())
 
     def test_gateway_and_host_reject_administrative_and_wrong_role_operations(self):
-        result = subprocess.run(["bash", str(OPS / "release-ssh.sh")],
-                                env={"SSH_ORIGINAL_COMMAND": "rollback"},
-                                capture_output=True, text=True, timeout=5)
-        self.assertEqual(result.returncode, 2)
+        for command in ("rollback", f"finish {NEW} {DIGEST} {CANDIDATE}"):
+            result = subprocess.run(["bash", str(OPS / "release-ssh.sh")],
+                                    env={"SSH_ORIGINAL_COMMAND": command},
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 2)
         self.run_phase("migrate", ok=False)
         self.assertFalse((self.state / "pending").exists())
 
