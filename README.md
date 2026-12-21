@@ -51,6 +51,28 @@ poetry run python3 manage.py createsuperuser
 
 ### 2. Docker 
 
+Build with BuildKit. The Python 3.12 slim image installs the main dependency
+group from `pyproject.toml` and `poetry.lock` before copying application code.
+Keep Poetry available for Makefile targets and `blog_previews`. Add new top-level
+apps to the Dockerfile. Static sources come from `frontend/static`.
+
+The [release workflow](.github/workflows/release.yml) writes its BuildKit cache
+only on pushes to `main`. Pull requests can read these layers. Keep credentials,
+uploads and database files outside the build. CI loads and tests one image,
+checks its ID after transfer and publishes it to both mirrors by digest.
+
+After both public mirrors pass `verify-mirrors`, the `finish` jobs run on RU
+and then COM. Each host protects the live and rollback images. Only its installed
+`/usr/local/libexec/release-care.py` can retire the older rollback tag recorded
+at activation. A failed maintenance check warns without rolling back the site.
+The deployment controller, SSH gateway, helper and workflow approvals are
+installed separately by an administrator on both hosts before rollout.
+
+The private, authenticated view counter acknowledgement carries the RU disk
+usage percentage for the host monitor on COM. This optional field is absent
+from public health responses. The deployment workflow relays a bounded status
+word to COM so RU needs no messaging credentials.
+
 There is another option for those who prefer Docker. 
 
 ```

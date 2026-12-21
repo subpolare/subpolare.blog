@@ -1,4 +1,7 @@
 """Deliver durable COM counters to RU independently of article requests."""
+import os
+from pathlib import Path
+import tempfile
 import time
 
 import requests
@@ -10,8 +13,27 @@ from django.db import DatabaseError, close_old_connections
 from mirrors.view_counts import SIGNING_SALT, local_snapshots, reconcile_ru_views
 
 
+def remember_disk(percent):
+    if type(percent) is not int or not 0 <= percent <= 100:
+        return
+    path = Path(settings.MIRROR_RUNTIME) / "ru-disk-percent"
+    try:
+        if path.exists() and time.time() - path.stat().st_mtime < 60:
+            return
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+            try:
+                tmp.write(str(percent).encode("ascii"))
+                tmp.flush()
+                os.replace(tmp.name, path)
+            finally:
+                Path(tmp.name).unlink(missing_ok=True)
+    except OSError:
+        # Capacity reporting must not disrupt view synchronization.
+        pass
+
+
 def sync_views(session):
-    for batch in local_snapshots():
+    for index, batch in enumerate(local_snapshots()):
         payload = {"region": "com", "views": [
             {"post_id": str(post_id), "count": count} for post_id, count in batch
         ]}
@@ -21,8 +43,11 @@ def sync_views(session):
         with session.post("http://ru_tunnel:8022/_mirror/views", data=body,
                 headers={"Host": "subpolare.ru", "Content-Type": "text/plain"},
                 timeout=(3, 10), allow_redirects=False) as response:
-            if response.status_code != 200 or response.json().get("ok") is not True:
+            ack = response.json() if response.status_code == 200 else {}
+            if ack.get("ok") is not True:
                 raise ValueError("RU did not acknowledge the batch")
+            if index == 0:
+                remember_disk(ack.get("disk_percent"))
         # Never clear or decrement local counts: a lost acknowledgement simply
         # causes an idempotent retry, including after a worker restart.
 

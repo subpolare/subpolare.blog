@@ -1,3 +1,5 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
@@ -80,6 +82,22 @@ class ViewWorkerTests(SimpleTestCase):
             self.assertEqual(call.kwargs["headers"]["Host"], "subpolare.ru")
             self.assertEqual(signing.loads(call.kwargs["data"], key="views-test-key", salt=SIGNING_SALT),
                 {"region": "com", "views": [{"post_id": str(batch[0][0]), "count": batch[0][1]}]})
+
+    def test_disk_signal_is_optional_bounded_and_independent_of_sync(self):
+        from mirrors.management.commands.mirror_views_sync import remember_disk
+        with TemporaryDirectory() as root, override_settings(MIRROR_RUNTIME=root):
+            path = Path(root) / "ru-disk-percent"
+            for value in (None, True, 101, -1, "85", {}, []):
+                remember_disk(value)
+                self.assertFalse(path.exists())
+            remember_disk(81)
+            self.assertEqual(path.read_bytes(), b"81")
+            remember_disk(82)
+            self.assertEqual(path.read_bytes(), b"81")
+            path.unlink()
+            with patch("os.replace", side_effect=OSError):
+                remember_disk(85)
+            self.assertEqual(list(Path(root).iterdir()), [])
 
     def test_once_fails_safely_without_printing_credentials(self):
         with patch("mirrors.management.commands.mirror_views_sync.sync_views", side_effect=requests.Timeout("secret")), \

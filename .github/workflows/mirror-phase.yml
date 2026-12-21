@@ -1,6 +1,10 @@
 name: Release a single mirror
 on:
   workflow_call:
+    outputs:
+      care:
+        description: Fixed maintenance status for the private notification
+        value: ${{ jobs.release.outputs.care }}
     secrets:
       mirror_key:
         required: true
@@ -11,12 +15,18 @@ on:
       phase:
         required: true
         type: string
+      peer_care:
+        type: string
+        required: false
+        default: unknown
       digest:
         required: true
         type: string
 jobs:
   release:
     name: ${{ inputs.phase }} ${{ inputs.role }} ${{ inputs.digest }}
+    outputs:
+      care: ${{ steps.deploy.outputs.care }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -24,14 +34,36 @@ jobs:
       actions: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        id: checkout
+        # Leave time for the warning step before the job deadline.
+        timeout-minutes: ${{ inputs.phase == 'finish' && 2 || 12 }}
+        continue-on-error: ${{ inputs.phase == 'finish' }}
         with:
           persist-credentials: false
       - name: Run restricted deployment phase
+        id: deploy
+        if: steps.checkout.outcome == 'success'
+        timeout-minutes: ${{ inputs.phase == 'finish' && 8 || 12 }}
+        continue-on-error: ${{ inputs.phase == 'finish' }}
         env:
+          PEER_CARE: ${{ inputs.peer_care }}
           MIRROR_ROLE: ${{ inputs.role }}
           PHASE: ${{ inputs.phase }}
           DIGEST: ${{ inputs.digest }}
           MIRROR_KEY: ${{ secrets.mirror_key }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: bash ops/release.sh
+        shell: bash
+        run: |
+          if [[ $PHASE == finish && $MIRROR_ROLE == ru ]]; then
+            bash ops/release.sh | tee "$RUNNER_TEMP/maintenance"
+            # Forward one status word, never arbitrary host output.
+            result=$(sed -nE 's/^RELEASE_CARE=(ok|warning|critical|failed)$/\1/p' "$RUNNER_TEMP/maintenance")
+            case "$result" in ok|warning|critical|failed) ;; *) result=unknown ;; esac
+            printf 'care=%s\n' "$result" >> "$GITHUB_OUTPUT"
+          else
+            bash ops/release.sh
+          fi
+      - name: Report incomplete maintenance
+        if: always() && inputs.phase == 'finish' && steps.deploy.outcome != 'success'
+        run: echo "::warning::Maintenance incomplete. The verified release remains active."

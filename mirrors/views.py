@@ -1,3 +1,5 @@
+import math
+import os
 from pathlib import Path
 import time
 from uuid import UUID
@@ -65,7 +67,16 @@ def receive_views(request):
         local = dict(LocalPostViews.objects.filter(post_id__in=existing).values_list("post_id", "count"))
         merge_totals([(post_id, local.get(post_id, 0), count)
             for post_id, count in counts.items() if post_id in existing])
-    return JsonResponse({"ok": True})
+    # Only the authenticated peer sees the filesystem percentage. Absence of
+    # a reading must not break acknowledgements or the public readiness probe.
+    result = {"ok": True}
+    try:
+        space = os.statvfs(settings.MIRROR_RUNTIME)
+        used = space.f_blocks - space.f_bfree
+        result["disk_percent"] = math.ceil(100 * used / (used + space.f_bavail))
+    except (OSError, ZeroDivisionError):
+        pass
+    return JsonResponse(result)
 
 
 def media_fresh():

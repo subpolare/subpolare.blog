@@ -63,6 +63,17 @@ class ViewSyncPersistenceTests(TestCase):
         ]}, key="views-test-key", salt=SIGNING_SALT)
         return Client(enforce_csrf_checks=True).post("/_mirror/views", data=token, content_type="text/plain")
 
+    def test_disk_reading_only_on_authenticated_ack(self):
+        with override_settings(MIRROR_RUNTIME="/"):
+            result = self.send(17).json()
+            self.assertTrue(result["ok"])
+            self.assertIn(result["disk_percent"], range(101))
+        with override_settings(MIRROR_RUNTIME="/path-not-present-during-tests"):
+            self.assertEqual(self.send(17).json(), {"ok": True})
+        self.assertNotIn("disk_percent", self.client.get("/_mirror/health").json())
+        self.assertNotIn("disk_percent", self.client.post("/_mirror/views", data="unsigned",
+                         content_type="text/plain").json())
+
     def test_historical_counts_and_retry_after_lost_ack_are_counted_once(self):
         for count, expected in ((17, 137), (17, 137), (12, 137), (20, 140)):
             self.assertEqual(self.send(count).status_code, 200)
