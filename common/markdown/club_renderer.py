@@ -89,6 +89,16 @@ class Vas3kRenderer(mistune.HTMLRenderer):
         caption = f"<figcaption>{title}</figcaption>" if title else ""
         return f'<figure>{image_tag}{caption}</figure>'
 
+    def spotify(self, kind, identifier):
+        # Match the Club's lazy iframe. No tracking parameters or remote lookup.
+        return (
+            '<figure class="spotify-player"><span class="social-embed social-embed-audio">'
+            f'<iframe loading="lazy" src="https://open.spotify.com/embed/{kind}/{identifier}" '
+            'title="Spotify player" referrerpolicy="strict-origin-when-cross-origin" '
+            'allow="autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen" '
+            'allowfullscreen></iframe></span></figure>\n'
+        )
+
     def youtube(self, src, alt="", title=None):
         youtube_match = YOUTUBE_RE.match(src)
         playlist = ""
