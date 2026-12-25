@@ -58,6 +58,105 @@ function setup() {
 
 const png = {name: 'test.png', type: 'image/png', size: 12};
 
+function articleEditor(text = '', selection = '') {
+    let toolbar, keys;
+    const cm = {
+        text, selection, cursor: {line: 0, ch: text.length},
+        constructor: {Pass: Symbol('Pass'), countColumn: s => s.length},
+        getCursor() { return this.cursor; },
+        getLine(i) { return this.text.split('\n')[i]; },
+        getSelection() { return this.selection; },
+        listSelections() { return [{}]; },
+        somethingSelected() { return !!this.selection; },
+        getTokenAt() { return {type: 'formatting-quote', state: {}}; },
+        getOption() { return 4; },
+        replaceSelection(value) {
+            if (this.selection) this.text = value;
+            else this.replaceRange(value, this.cursor, this.cursor);
+        },
+        replaceRange(value, from, to) {
+            this.text = this.text.slice(0, from.ch) + value + this.text.slice(to.ch);
+        },
+        setCursor(line, ch) { this.cursor = {line, ch}; },
+        addKeyMap(map) { keys = map; },
+        focus() {}, on() {},
+    };
+    class EasyMDE {
+        constructor(options) { this.codemirror = cm; toolbar = options.toolbar; }
+    }
+    const window = {EasyMDE, addEventListener() {}};
+    const form = {dataset: {}, querySelector: () => ({}), addEventListener() {}};
+    const document = {
+        addEventListener(name, init) { if (name === 'DOMContentLoaded') init(); },
+        getElementById(id) { return id === 'post-editor' ? {closest: () => form} : null; },
+        createElement() { return {}; },
+    };
+    const inlineAttachment = {editors: {codemirror4: {attach() {}}}};
+    runInNewContext(readFileSync(join(__dirname, '../static/js/post-editor.js'), 'utf8'),
+        {document, window, EasyMDE, inlineAttachment, setTimeout() {}});
+    return {cm, keys, window, click(name) { toolbar.find(b => b.name === name).action({codemirror: cm}); }};
+}
+
+test('spoiler toolbar wraps non-empty selected lines or inserts a separate block', () => {
+    const selected = articleEditor('one\n\ntwo', 'one\n\ntwo');
+    selected.click('spoiler');
+    assert.equal(selected.cm.text, '>!one!<\n\n>!two!<');
+    const block = articleEditor('beforeafter');
+    block.cm.setCursor(0, 6);
+    block.click('spoiler');
+    assert.equal(block.cm.text, 'before\n\n>! \n\nafter');
+    assert.deepEqual(block.cm.cursor, {line: 2, ch: 3});
+});
+
+test('Enter and Tab continue and exit spoiler lines without intercepting plain quotes', () => {
+    for (const [source, key, expected] of [
+        ['>! text', 'Enter', '>! text\n>! '],
+        ['>! ', 'Enter', '\n'],
+        ['>! 1. item', 'Enter', '>! 1. item\n>! 2. '],
+        ['>! - ', 'Enter', '>! '],
+        ['>! quote', 'Tab', '>! > quote'],
+        ['>! > quote', 'Shift-Tab', '>! quote'],
+        ['>!short!<', 'Tab', '>!short!<'],
+    ]) {
+        const {cm, keys} = articleEditor(source);
+        keys[key](cm);
+        assert.equal(cm.text, expected, source);
+    }
+    const {cm, keys} = articleEditor('> plain quote');
+    assert.equal(keys.Enter(cm), cm.constructor.Pass);
+    assert.equal(keys.Tab(cm), cm.constructor.Pass);
+});
+
+test('link prompts use the selection, escape delimiters and respect cancellation', () => {
+    const {cm, window, click} = articleEditor('Read', 'Read');
+    const answers = ['https://example.test/a (b)', null, 'https://example.test/a (b)', '.button [Read]'];
+    window.prompt = (title, label) => {
+        if (title === 'Текст ссылки') assert.equal(label, 'Read');
+        return answers.shift();
+    };
+    click('link');
+    assert.equal(cm.text, 'Read');
+    click('link');
+    assert.equal(cm.text, '[.button \\[Read\\]](https://example.test/a%20\\(b\\))');
+});
+
+test('inline spoilers reveal once on click, Enter or Space, never on a stray key', () => {
+    const context = {window: {addEventListener() {}}};
+    runInNewContext(readFileSync(join(__dirname, '../static/js/main.js'), 'utf8'), context);
+    for (const [type, key] of [['click'], ['keydown', 'Enter'], ['keydown', ' ']]) {
+        const events = {};
+        const root = {addEventListener(name, fn) { events[name] = fn; }, querySelectorAll: () => []};
+        context.initializeSpoilers(root);
+        const calls = [];
+        const target = {closest: () => calls.length ? null : {
+            classList: {add: name => calls.push(name)}, removeAttribute: name => calls.push(name),
+        }};
+        events.keydown({type: 'keydown', key: 'Tab', target});
+        for (let i = 0; i < 2; i++) events[type]({type, key, target, preventDefault() { calls.push('prevent'); }});
+        assert.deepEqual(calls, ['prevent', 'is-revealed', 'tabindex']);
+    }
+});
+
 test('page textarea resizing preserves the editor source and clipboard input', () => {
     function textarea(id, inEditor, style) {
         return {

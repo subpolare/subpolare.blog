@@ -173,7 +173,7 @@ h2:not(:where(.header-2)) + h3:not(:where(.header-3)),
         border-radius: 50%;
     }
 
-    .button:hover {
+    .button:where(:not([data-markdown-button])):hover {
         color: var(--button-hover-color);
         background-color: var(--button-hover-bg-color);
         border: var(--button-hover-border);
@@ -195,7 +195,7 @@ h2:not(:where(.header-2)) + h3:not(:where(.header-3)),
         color: var(--button-bg-color);
     }
 
-        .button-inverted:hover {
+        .button-inverted:where(:not([data-markdown-button])):hover {
             background-color: var(--button-bg-color);
             color: var(--button-color);
         }

@@ -51,8 +51,20 @@ function initializeAutoResizableTextareas() {
     });
 }
 
-function initializeSpoilers() {
-    const spoilers = document.querySelectorAll(".block-spoiler");
+// Adapted from vas3k.club (MIT, see vendor/vas3k-club/LICENSE).
+function revealInlineSpoiler(event) {
+    if (event.type === "keydown" && event.key !== "Enter" && event.key !== " ") return;
+    const spoiler = event.target.closest(".post span.spoiler:not(.is-revealed)");
+    if (!spoiler) return;
+    event.preventDefault();
+    spoiler.classList.add("is-revealed");
+    spoiler.removeAttribute("tabindex");
+}
+
+function initializeSpoilers(root = document) {
+    root.addEventListener("click", revealInlineSpoiler);
+    root.addEventListener("keydown", revealInlineSpoiler);
+    const spoilers = root.querySelectorAll(".block-spoiler");
     for (let i = 0; i < spoilers.length; i++) {
         const spoiler = spoilers[i];
 

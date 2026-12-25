@@ -73,3 +73,62 @@ class MarkdownRegressionTests(SimpleTestCase):
         self.assertNotIn('<script>', html)
         self.assertIn('&lt;script&gt;', html)
         self.assertIn('<strong>Bold</strong> and <del>gone</del>', html)
+
+
+class ArticleSpoilerTests(SimpleTestCase):
+    def test_inline_at_line_start_and_in_text_keeps_legacy_markup(self):
+        html = markdown_text(">!one!<\n>!two!< then >!**three**!< and [? old ?]")
+        self.assertEqual(html.count('<span class="spoiler" tabindex="0">'), 3)
+        self.assertNotIn("<details", html)
+        self.assertNotIn("<blockquote", html)
+        self.assertIn("<strong>three</strong></span>", html)
+        self.assertIn('<span class="block-spoiler-button">?</span>', html)
+        self.assertIn('<span class="block-spoiler-text"> old </span>', html)
+
+    def test_block_with_plain_title_and_formatted_body_inside_article(self):
+        block = ">! # <b> & ответ\n>!\n>! **42**\n>!\n>! - [Ссылка](/test/)\n>! - >!секрет!<"
+        for source in (block, f"[[[\n{block}\n]]]", f"[[[.note\nВступление\n\n{block}\n]]]"):
+            with self.subTest(source=source):
+                html = markdown_text(source)
+                self.assertIn('<details class="spoiler"><summary>&lt;b&gt; &amp; ответ</summary>', html)
+                self.assertNotIn("<h1", html)
+                self.assertIn('<p><strong>42</strong></p>', html)
+                self.assertIn('<li><a href="/test/">Ссылка</a></li>', html)
+                self.assertIn('<span class="spoiler" tabindex="0">секрет</span>', html)
+
+    def test_only_a_leading_level_one_heading_sets_the_title(self):
+        for source in (">! Просто текст", ">! ## Глава", ">! текст\n>! # Позже", ">! #\n>! текст"):
+            with self.subTest(source=source):
+                self.assertIn("<summary>Спойлер</summary>", markdown_text(source))
+
+    def test_block_ends_before_next_paragraph_and_preserves_quotes_and_code(self):
+        html = markdown_text(">! Secret\n\nOutside\n\n> Quote\n\n~~~\n>! literal\n~~~\n\n`>!literal!<`")
+        self.assertEqual(html.count('class="spoiler"'), 1)
+        self.assertIn("</details>\n<p>Outside</p>", html)
+        self.assertIn("<blockquote>", html)
+        self.assertIn("<code>&gt;!literal!&lt;</code>", html)
+
+
+class ArticleButtonTests(SimpleTestCase):
+    def test_button_classes_are_composable_and_restricted(self):
+        for name in ("small", "big", "inverted", "red", "blue"):
+            with self.subTest(name=name):
+                html = markdown_text(f"[.button.button-{name}.other Go](/path/)")
+                self.assertIn(f'class="button button-{name}" data-markdown-button href="/path/">Go</a>', html)
+        html = markdown_text("[.button.button-small.button-blue Телеграм](t.me/subpolare_blog)")
+        self.assertIn('class="button button-small button-blue"', html)
+        self.assertIn('href="https://t.me/subpolare_blog">Телеграм</a>', html)
+
+    def test_plain_labels_and_safe_targets(self):
+        html = markdown_text("[.button <b> & текст](#top)")
+        self.assertIn('href="#top">&lt;b&gt; &amp; текст</a>', html)
+        self.assertIn('href="#harmful-link"', markdown_text("[.button Go](javascript:bad)"))
+        self.assertIn('href="mailto:hello@example.org"', markdown_text("[.button Mail](mailto:hello@example.org)"))
+
+    def test_other_links_and_snippets_do_not_opt_in(self):
+        for label in (".NET", ".buttoned foo", "plain", "text .button"):
+            with self.subTest(label=label):
+                self.assertEqual(markdown_text(f"[{label}](/)"), f'<p><a href="/">{label}</a></p>\n')
+        html = markdown_snippet("[.button Text](/) >!inline!<")
+        self.assertIn('<a href="/">.button Text</a>', html)
+        self.assertNotIn('class="spoiler"', html)

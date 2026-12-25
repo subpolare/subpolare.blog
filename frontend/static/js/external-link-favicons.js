@@ -18,7 +18,7 @@
         const links = Array.from(post.querySelectorAll(".block-text a, figcaption a"));
 
         links.forEach((link) => {
-            if (!link.host) return;
+            if (!link.host || link.hasAttribute("data-markdown-button")) return;
             if (internal.test(link.host)) return;
             if (link.querySelector(".link-favicon")) return;
 

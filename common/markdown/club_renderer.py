@@ -1,9 +1,12 @@
 import html
 import mistune
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 from slugify import slugify
 
 from common.regexp import IMAGE_RE, VIDEO_RE, YOUTUBE_RE, TWITTER_RE
+
+
+BUTTON_CLASSES = {"button", "button-small", "button-big", "button-blue", "button-red", "button-inverted"}
 
 
 class Vas3kRenderer(mistune.HTMLRenderer):
@@ -18,6 +21,13 @@ class Vas3kRenderer(mistune.HTMLRenderer):
         anchor = slugify(text[:24])
         return f"<h{level} class=\"header-{level}\" id=\"{anchor}\"><a href=\"#{anchor}\">{text}</a></h{level}>\n"
 
+    def block_spoiler(self, text, title=""):
+        title = html.escape(title) or "Спойлер"
+        return f'<details class="spoiler"><summary>{title}</summary><div>{text}</div></details>\n'
+
+    def inline_spoiler(self, text):
+        return f'<span class="spoiler" tabindex="0">{text}</span>'
+
     def link(self, text, url, title=None):
         if not text and not title:
             # it's a pure link (without link tag) and we can try to parse it
@@ -28,8 +38,17 @@ class Vas3kRenderer(mistune.HTMLRenderer):
         if text is None:
             text = url
 
-        # here's some magic of unescape->unquote->escape
-        # to fix cyrillic (and other non-latin) wikipedia URLs
+        # Only article Markdown supports button links. Leave snippets and ordinary
+        # dot-prefixed link labels (e.g. .NET) alone.
+        if not self.escape_enabled and text and text.startswith("."):
+            prefix, _, label = text.partition(" ")
+            classes = [name for name in prefix.split(".") if name in BUTTON_CLASSES]
+            if "button" in classes:
+                if url and not url.startswith(("#", "/", "./", "../", "?")) and not urlsplit(url).scheme:
+                    url = "https://" + url
+                label = html.escape(unquote(html.unescape(label or url)))
+                return f'<a class="{" ".join(classes)}" data-markdown-button href="{self.safe_url(url)}">{label}</a>'
+
         return f'<a href="{self.safe_url(url)}">{text or url}</a>'
 
     def image(self, alt, url, title=None):
