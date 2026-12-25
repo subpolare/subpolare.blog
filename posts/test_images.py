@@ -13,10 +13,78 @@ from common.images import (
     image_dimensions, pepic_filename, prepare_article_images,
     preview_sources, storage_path,
 )
-from common.markdown.markdown import markdown_text
+from common.markdown.markdown import markdown_snippet, markdown_text
 from posts.management.commands.prepare_image_delivery import refresh_cache
 from posts.models import Post
 from posts.templatetags.posts import show_post
+
+
+class ArticlePhotoLayoutTests(SimpleTestCase):
+    photo = "![Вид с крыши](https://example.test/roof.jpg)"
+
+    def test_untagged_gallery_matches_manually_tagged_rows_exactly(self):
+        sizes = {2: [2], 3: [3], 4: [2, 2], 5: [3, 2], 6: [3, 3],
+                 7: [3, 2, 2], 8: [3, 3, 2], 9: [3, 3, 3], 10: [3, 3, 2, 2]}
+        for count, expected in sizes.items():
+            images = [f"![Фото {i}](https://example.test/{i}.jpg)" for i in range(count)]
+            manual_rows = []
+            offset = 0
+            for size in expected:
+                body = " ".join(images[offset:offset + size])
+                manual_rows.append("{{{.block-media__" + str(size) + "\n" + body + "\n}}}")
+                offset += size
+            manual = "\n\n".join(manual_rows)
+            for separator in ("\n", "\n\n", " "):
+                source = "{{{\n" + separator.join(images) + "\n}}}"
+                with self.subTest(count=count, separator=separator):
+                    self.assertEqual(markdown_text(source), markdown_text(manual))
+                    self.assertEqual(
+                        markdown_text(f"[[[\nBefore\n\n{source}\n\nAfter\n]]]"),
+                        markdown_text(f"[[[\nBefore\n\n{manual}\n\nAfter\n]]]"),
+                    )
+
+    def test_standalone_photo_matches_manual_full_width_between_text_blocks(self):
+        manual = "{{{.block-media__full\n" + self.photo + "\n}}}"
+        for source in (self.photo, "{{{\n" + self.photo + "\n}}}"):
+            with self.subTest(source=source):
+                self.assertEqual(markdown_text(source), markdown_text(manual))
+                self.assertEqual(
+                    markdown_text(f"[[[\nBefore\n]]]\n{source}\n[[[\nAfter\n]]]"),
+                    markdown_text(f"[[[\nBefore\n]]]\n{manual}\n[[[\nAfter\n]]]"),
+                )
+        self.assertIn('class="block-media block-media__full"', markdown_text(manual))
+
+    def test_single_photo_in_text_stays_inside_text(self):
+        for source in (self.photo, "{{{\n" + self.photo + "\n}}}"):
+            with self.subTest(source=source):
+                html = markdown_text(f"[[[.note\n{source}\n]]]")
+                self.assertIn("<figure>", html)
+                self.assertNotIn("block-media__", html)
+
+    def test_manual_classes_and_ids_keep_the_legacy_rendering(self):
+        source = self.photo + "\n" + self.photo
+        for tag in (".block-media.block-media__2", ".block-media__2", ".block-media__3", ".block-media__full",
+                    ".width-50", ".width-75", ".block-media__left", "#anchor"):
+            with self.subTest(tag=tag):
+                html = markdown_text("{{{" + tag + "\n" + source + "\n}}}")
+                self.assertEqual(html.count('<div class="block-media '), 1)
+                self.assertIn("</figure><br />\n<figure>", html)
+                self.assertIn('id="anchor"' if tag == "#anchor" else tag[1:].replace(".", " "), html)
+        self.assertNotIn("block-media__full", markdown_text("{{{.width-50\n" + self.photo + "\n}}}"))
+
+    def test_no_layout_for_mixed_content_code_links_or_other_containers(self):
+        mixed = ("Text", "![Clip](https://example.test/clip.mp4)", "![File](https://example.test/a.pdf)",
+                 "<hr>", "[Link](/)", "> Quote")
+        for other in mixed:
+            with self.subTest(other=other):
+                html = markdown_text("{{{\n" + self.photo + "\n" + other + "\n}}}")
+                self.assertNotIn("block-media__", html)
+        for source in ("Before " + self.photo, "> " + self.photo, "% " + self.photo,
+                       "- " + self.photo, ">! " + self.photo, f"[{self.photo}](/)",
+                       f"~~~\n{self.photo}\n~~~", self.photo + "\n" + self.photo):
+            with self.subTest(source=source):
+                self.assertNotIn("block-media__", markdown_text(source))
+        self.assertNotIn("block-media", markdown_snippet(self.photo))
 
 
 class ImageDeliveryTests(SimpleTestCase):
@@ -51,6 +119,17 @@ class ImageDeliveryTests(SimpleTestCase):
         self.assertNotIn("srcset", image.attrs)
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), checksum)
         get.assert_not_called()
+
+    def test_gallery_keeps_dimensions_loading_and_original_urls(self):
+        source = "{{{\n" + "\n".join([f"![]({self.url})"] * 5) + "\n}}}"
+        soup = BeautifulSoup(markdown_text(source), "html.parser")
+        images = soup.select(".block-media figure img")
+        self.assertEqual(len(images), 5)
+        for image in images:
+            self.assertEqual(image["src"], self.url)
+            self.assertEqual((image["width"], image["height"]), ("900", "1800"))
+            self.assertEqual(image["loading"], "lazy")
+            self.assertEqual(image["decoding"], "async")
 
     def test_raw_markup_outside_img_tags_is_preserved_and_processing_is_idempotent(self):
         html = (

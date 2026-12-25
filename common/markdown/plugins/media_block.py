@@ -1,8 +1,70 @@
 __all__ = ["media_block"]
 
 from common.markdown.plugins.utils import parse_classes_and_ids
+from common.regexp import IMAGE_RE
 
 MEDIA_BLOCK_PATTERN = r'\{{3}(?P<media_block_classes>[^\s]+)?(?P<media_block_text>[\s\S]+?)\}{3}'
+
+
+def _photos_only(blocks):
+    """Keep image tokens (including captions) only if the entire block is photos."""
+    photos = []
+    for block in blocks:
+        if block["type"] == "blank_line":
+            continue
+        if block["type"] != "paragraph":
+            return []
+        for item in block["children"]:
+            if item["type"] in ("linebreak", "softbreak"):
+                continue
+            if item["type"] == "text" and not item["raw"].strip():
+                continue
+            if item["type"] != "image" or not IMAGE_RE.match(item["attrs"]["url"]):
+                return []
+            photos.append(item)
+    return photos
+
+
+def _photo_rows(photos):
+    start = 0
+    while start < len(photos):
+        # Leave four as 2 + 2 rather than ending the gallery with a single photo.
+        size = 2 if len(photos) - start in (2, 4) else 3
+        # Match manual rows: one paragraph with spaces between photos, no <br>.
+        items = [photos[start]]
+        for photo in photos[start + 1:start + size]:
+            items.extend([{"type": "text", "raw": " "}, photo])
+        yield {
+            "type": "media_block",
+            "attrs": {"classes": f".block-media__{size}"},
+            "children": [{"type": "paragraph", "children": items}],
+        }
+        start += size
+
+
+def layout_article_media(tokens, *, in_text=False):
+    """Apply defaults only to top-level photos and untagged {{{ ... }}} blocks."""
+    for token in tokens:
+        if token["type"] == "text_block":
+            children = list(layout_article_media(token["children"], in_text=True))
+            yield {**token, "children": children}
+            continue
+
+        if token["type"] == "media_block" and not token["attrs"]["classes"]:
+            blocks = token["children"]
+        elif token["type"] == "paragraph" and not in_text:
+            blocks = [token]
+        else:
+            yield token
+            continue
+
+        photos = _photos_only(blocks)
+        if len(photos) > 1 and token["type"] == "media_block":
+            yield from _photo_rows(photos)
+        elif len(photos) == 1 and not in_text:
+            yield {"type": "media_block", "attrs": {"classes": ".block-media__full"}, "children": blocks}
+        else:
+            yield token
 
 
 def parse_media_block(block, m, state):

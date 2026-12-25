@@ -3,6 +3,7 @@ import mistune
 from urllib.parse import unquote, urlsplit
 from slugify import slugify
 
+from common.markdown.plugins.media_block import layout_article_media
 from common.regexp import IMAGE_RE, VIDEO_RE, YOUTUBE_RE, TWITTER_RE
 
 
@@ -11,6 +12,13 @@ BUTTON_CLASSES = {"button", "button-small", "button-big", "button-blue", "button
 
 class Vas3kRenderer(mistune.HTMLRenderer):
     block_counter = 0
+
+    def __call__(self, tokens, state):
+        # Mistune has parsed the inline images here. Only the article root
+        # gets this pass, not snippets or recursive calls to render_tokens.
+        if not self.escape_enabled:
+            tokens = layout_article_media(tokens)
+        return super().__call__(tokens, state)
 
     def paragraph(self, text: str) -> str:
         if not text:
