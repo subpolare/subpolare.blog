@@ -302,6 +302,21 @@ class EditorTests(SimpleTestCase):
         save.assert_not_called()
         self.assertIn("no-store", response["Cache-Control"])
 
+    def test_preview_preserves_percent_citations_and_centered_quotes(self):
+        source = "[[[\n% Один\n%\n% Два\n\n> Три\n>\n> Четыре\n]]]"
+        html = json.loads(self.preview(source).content)["html"]
+        self.assertIn(markdown_text(source), html)
+        self.assertIn('<div class="block-cite block-cite-multi"><p>Один</p>\n<p>Два</p>', html)
+        self.assertIn('<blockquote>\n<p>Три</p>\n<p>Четыре</p>\n</blockquote>', html)
+
+    def test_saving_after_enter_does_not_leave_empty_citation_markers(self):
+        for source in ("% Один", "% Один\n%\n% Два"):
+            pending = source + "\n%\n% "
+            form = PostEditForm({"title": "Title", "text": pending}, instance=self.post)
+            self.assertTrue(form.is_valid(), form.errors)
+            self.assertEqual(markdown_text(form.cleaned_data["text"]), markdown_text(source))
+            self.assertEqual(markdown_text(pending), markdown_text(source))
+
     def test_preview_supports_both_spoiler_syntaxes_and_button_links(self):
         source = "[[[\n[? old ?] >!short!<\n\n>! # Answer\n>! [.button Next](/next/)\n]]]"
         html = json.loads(self.preview(source).content)["html"]

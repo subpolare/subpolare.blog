@@ -75,7 +75,9 @@ function articleEditor(text = '', selection = '') {
             else this.replaceRange(value, this.cursor, this.cursor);
         },
         replaceRange(value, from, to) {
-            this.text = this.text.slice(0, from.ch) + value + this.text.slice(to.ch);
+            const offset = ({line, ch}) => this.text.split('\n').slice(0, line)
+                .reduce((n, text) => n + text.length + 1, ch);
+            this.text = this.text.slice(0, offset(from)) + value + this.text.slice(offset(to));
         },
         setCursor(line, ch) { this.cursor = {line, ch}; },
         addKeyMap(map) { keys = map; },
@@ -106,6 +108,40 @@ test('spoiler toolbar wraps non-empty selected lines or inserts a separate block
     block.click('spoiler');
     assert.equal(block.cm.text, 'before\n\n>! \n\nafter');
     assert.deepEqual(block.cm.cursor, {line: 2, ch: 3});
+});
+
+test('Enter inserts a separated percent paragraph and repeated Enter exits cleanly', () => {
+    const {cm, keys} = articleEditor('% One');
+    keys.Enter(cm);
+    assert.equal(cm.text, '% One\n%\n% ');
+    cm.text += 'Two';
+    cm.setCursor(2, 5);
+    keys.Enter(cm);
+    assert.equal(cm.text, '% One\n%\n% Two\n%\n% ');
+    cm.setCursor(4, 2);
+    keys.Enter(cm);
+    assert.equal(cm.text, '% One\n%\n% Two\n\n');
+    const saved = articleEditor('% One\n%\n%');
+    saved.cm.setCursor(2, 1);
+    saved.keys.Enter(saved.cm);
+    assert.equal(saved.cm.text, '% One\n\n');
+});
+
+test('percent continuation only handles a single caret at the end of a citation', () => {
+    for (const text of ['50% discount', '%value', '  % indented', '%', '> % quote']) {
+        const {cm, keys} = articleEditor(text);
+        assert.equal(keys.Enter(cm), cm.constructor.Pass);
+    }
+    const {cm, keys} = articleEditor('% code');
+    cm.setCursor(0, 3);
+    assert.equal(keys.Enter(cm), cm.constructor.Pass);
+    cm.setCursor(0, 6);
+    cm.selection = 'code';
+    assert.equal(keys.Enter(cm), cm.constructor.Pass);
+    cm.selection = '';
+    cm.getTokenAt = () => ({state: {base: {fencedEndRE: /~~~/}}});
+    assert.equal(keys.Enter(cm), cm.constructor.Pass);
+    assert.equal(cm.text, '% code');
 });
 
 test('Enter and Tab continue and exit spoiler lines without intercepting plain quotes', () => {

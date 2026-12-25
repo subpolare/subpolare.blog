@@ -36,7 +36,7 @@
         },
     };
 
-    // Only intercept spoiler lines. Ordinary lists, code and quotes keep EasyMDE's keymap.
+    // Ordinary lists, code and > quotes keep EasyMDE's keymap.
     function spoilerLine(cm, line) {
         const text = cm.getLine(line);
         if (!/^ {0,3}>!/.test(text)) return null;
@@ -50,9 +50,28 @@
         return { quote, indent, item, width, prefix, body: text.slice(prefix.length) };
     }
 
-    function continueSpoiler(cm) {
+    function continueCitation(cm, line, text) {
+        const token = cm.getTokenAt({ line, ch: 1 });
+        if (token.state.base?.fencedEndRE || token.state.fencedEndRE || token.type?.includes("comment")) {
+            return cm.constructor.Pass;
+        }
+        if (text.slice(2).trim()) {
+            cm.replaceSelection("\n%\n% ", "end");
+            return;
+        }
+        // A second Enter removes both pending lines, even after the form trimmed the final space.
+        const separator = line >= 2 && /^%[ \t]*$/.test(cm.getLine(line - 1))
+            && cm.getLine(line - 2).startsWith("% ");
+        if (text === "%" && !separator) return cm.constructor.Pass;
+        cm.replaceRange("\n", { line: separator ? line - 1 : line, ch: 0 }, { line, ch: text.length });
+    }
+
+    function continueArticleBlock(cm) {
         if (cm.somethingSelected() || cm.listSelections().length > 1) return cm.constructor.Pass;
         const { line, ch } = cm.getCursor();
+        const text = cm.getLine(line);
+        if (ch === text.length && /^%( |$)/.test(text)) return continueCitation(cm, line, text);
+
         const block = spoilerLine(cm, line);
         if (block?.inline) return cm.execCommand("newlineAndIndent");
         if (!block || ch < block.prefix.length) return cm.constructor.Pass;
@@ -380,7 +399,7 @@
         editor.codemirror.addKeyMap({
             Home: "goLineLeft",
             End: "goLineRight",
-            Enter: continueSpoiler,
+            Enter: continueArticleBlock,
             Tab: cm => indentSpoiler(cm, false),
             "Shift-Tab": cm => indentSpoiler(cm, true)
         });
