@@ -316,6 +316,15 @@ class EditorTests(SimpleTestCase):
         self.assertEqual(len(soup.select(".post > .block-media__full img")), 1)
         save.assert_not_called()
 
+    def test_spotify_preview_uses_the_same_text_block_without_saving(self):
+        url = "https://open.spotify.com/playlist/0123456789ABCDEFGHIJKL"
+        source = f"[[[\nДо\n{url}\n\n{url}\n\n[Spotify]({url})\n]]]\n\n{url}"
+        with patch.object(Post, "save") as save:
+            html = json.loads(self.preview(source).content)["html"]
+        self.assertIn(markdown_text(source), html)
+        self.assertEqual(html.count("https://open.spotify.com/embed/playlist/"), 1)
+        save.assert_not_called()
+
     def test_preview_preserves_percent_citations_and_centered_quotes(self):
         source = "[[[\n% Один\n%\n% Два\n\n> Три\n>\n> Четыре\n]]]"
         html = json.loads(self.preview(source).content)["html"]

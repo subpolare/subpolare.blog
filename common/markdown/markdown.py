@@ -6,6 +6,7 @@ from common.markdown.plugins.cite_block import cite_block
 from common.markdown.plugins.club_spoilers import club_spoilers
 from common.markdown.plugins.media_block import media_block
 from common.markdown.plugins.spoiler import spoiler
+from common.markdown.plugins.spotify import spotify
 from common.markdown.plugins.text_block import text_block
 
 
@@ -20,6 +21,7 @@ def markdown_text(text, renderer=Vas3kRenderer):
             "table",
             "speedup",
             text_block,
+            spotify,
             media_block,
             spoiler,
             club_spoilers,
