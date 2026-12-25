@@ -1,4 +1,122 @@
 (function () {
+    // vas3k.club Markdown editor (MIT, see vendor/vas3k-club/LICENSE).
+    const linkButton = {
+        name: "link",
+        className: "fa fa-link",
+        title: "Вставить ссылку",
+        action: ({ codemirror: cm }) => {
+            const url = window.prompt("Адрес ссылки")?.trim();
+            if (!url) return;
+
+            const label = window.prompt("Текст ссылки", cm.getSelection() || url);
+            if (label === null) return;
+
+            const href = url.replaceAll(" ", "%20").replace(/[()]/g, "\\$&");
+            cm.replaceSelection(`[${(label.trim() || url).replace(/[\[\]]/g, "\\$&")}](${href})`);
+            cm.focus();
+        },
+    };
+
+    const spoilerButton = {
+        name: "spoiler",
+        title: "Спойлер",
+        className: "fa fa-eye-slash",
+        action: ({ codemirror: cm }) => {
+            const selected = cm.getSelection();
+            if (selected) {
+                cm.replaceSelection(selected.replace(/^.+$/gm, ">!$&!<"), "end");
+            } else {
+                const { line, ch } = cm.getCursor();
+                const before = ch ? "\n\n" : cm.getLine(line - 1)?.trim() ? "\n" : "";
+                const after = ch < cm.getLine(line).length ? "\n\n" : cm.getLine(line + 1)?.trim() ? "\n" : "";
+                cm.replaceSelection(before + ">! " + after, "end");
+                cm.setCursor(line + before.length, 3);
+            }
+            cm.focus();
+        },
+    };
+
+    // Only intercept spoiler lines. Ordinary lists, code and quotes keep EasyMDE's keymap.
+    function spoilerLine(cm, line) {
+        const text = cm.getLine(line);
+        if (!/^ {0,3}>!/.test(text)) return null;
+        const token = cm.getTokenAt({ line, ch: text.indexOf(">") + 1 });
+        if (!token.type?.includes("quote") || token.state.base?.fencedEndRE) return null;
+        if (text.includes("!<")) return { inline: true };
+
+        const [, quote, indent, item = ""] = text.match(/^( {0,3}>! ?(?:> ?)*)(\s*)([-*+](?: \[[ xX]\])? |\d+[.)] )?/);
+        const prefix = quote + indent + item;
+        const width = cm.constructor.countColumn(indent, null, cm.getOption("tabSize"));
+        return { quote, indent, item, width, prefix, body: text.slice(prefix.length) };
+    }
+
+    function continueSpoiler(cm) {
+        if (cm.somethingSelected() || cm.listSelections().length > 1) return cm.constructor.Pass;
+        const { line, ch } = cm.getCursor();
+        const block = spoilerLine(cm, line);
+        if (block?.inline) return cm.execCommand("newlineAndIndent");
+        if (!block || ch < block.prefix.length) return cm.constructor.Pass;
+
+        const { quote, indent, item, body } = block;
+        if (!body && item && indent) return indentSpoiler(cm, true);
+        if (!body) {
+            const parent = item ? quote : quote.replace(/>!? ?$/, "");
+            cm.replaceRange(parent.trim() ? parent : "\n", { line, ch: 0 }, { line, ch });
+        } else {
+            const next = item.replace(/^\d+/, n => String(Number(n) + 1)).replace(/\[x\]/i, "[ ]");
+            cm.replaceSelection("\n" + quote + indent + next, "end");
+        }
+    }
+
+    function indentSpoiler(cm, outdent) {
+        if (cm.listSelections().length > 1) return cm.constructor.Pass;
+        const start = cm.getCursor("from").line;
+        const to = cm.getCursor("to");
+        const end = to.ch || to.line === start ? to.line : to.line - 1;
+        const first = spoilerLine(cm, start);
+        if (!first) return cm.constructor.Pass;
+        if (first.inline) return;
+
+        // Without a parent item, indenting a list would turn it into a code block.
+        if (!outdent && first.item) {
+            const parent = start > 0 && spoilerLine(cm, start - 1);
+            if (!parent?.item || parent.quote !== first.quote || parent.width < first.width) return;
+        }
+
+        const delta = cm.getOption("indentUnit") * (outdent ? -1 : 1);
+        let number = 1;
+        if (/^\d/.test(first.item)) {
+            // Continue a sibling list at the target depth, or start a new one at 1.
+            const target = Math.max(0, first.width + delta);
+            for (let i = start - 1; i >= 0; i--) {
+                const prev = spoilerLine(cm, i);
+                if (!prev || prev.quote !== first.quote || prev.width < target) break;
+                if (prev.width === target) {
+                    number = parseInt(prev.item, 10) + 1 || 1;
+                    break;
+                }
+            }
+        }
+
+        for (let line = start; line <= end; line++) {
+            const block = spoilerLine(cm, line);
+            if (!block || block.inline) continue;
+            const { quote, indent, item, width } = block;
+
+            if (!item) {
+                const replacement = outdent ? quote.replace(/>!? ?$/, "") : quote + "> ";
+                cm.replaceRange(replacement, { line, ch: 0 }, { line, ch: quote.length });
+                continue;
+            }
+
+            if (outdent && !indent) continue;
+            const marker = item.replace(/^\d+/, () => String(number++));
+            const ch = quote.length + indent.length;
+            if (marker !== item) cm.replaceRange(marker, { line, ch }, { line, ch: ch + item.length });
+            cm.replaceRange(" ".repeat(Math.max(0, width + delta)), { line, ch: quote.length }, { line, ch });
+        }
+    }
+
     function copyText(value) {
         if (navigator.clipboard && window.isSecureContext) {
             return navigator.clipboard.writeText(value);
@@ -138,12 +256,7 @@
                         const document = frame.contentDocument;
                         if (!document) return;
                         document.documentElement.setAttribute("theme", window.document.documentElement.getAttribute("theme") || "light");
-                        document.querySelectorAll(".block-spoiler").forEach(function (spoiler) {
-                            spoiler.addEventListener("click", function () {
-                                spoiler.querySelector(".block-spoiler-button")?.classList.toggle("block-spoiler-button-hidden");
-                                spoiler.querySelector(".block-spoiler-text")?.classList.toggle("block-spoiler-text-visible");
-                            });
-                        });
+                        initializeSpoilers(document);
                         document.querySelectorAll("pre code").forEach(code => window.hljs?.highlightBlock(code));
                         document.addEventListener("click", function (event) {
                             const link = event.target.closest("a");
@@ -222,12 +335,7 @@
                     title: "Нумерованный список"
                 },
                 "|",
-                {
-                    name: "link",
-                    action: EasyMDE.drawLink,
-                    className: "fa fa-link",
-                    title: "Ссылка"
-                },
+                linkButton,
                 {
                     name: "image",
                     action: EasyMDE.drawImage,
@@ -246,6 +354,7 @@
                     className: "fa fa-code",
                     title: "Код"
                 },
+                spoilerButton,
                 "|",
                 {
                     name: "preview",
@@ -270,7 +379,10 @@
 
         editor.codemirror.addKeyMap({
             Home: "goLineLeft",
-            End: "goLineRight"
+            End: "goLineRight",
+            Enter: continueSpoiler,
+            Tab: cm => indentSpoiler(cm, false),
+            "Shift-Tab": cm => indentSpoiler(cm, true)
         });
 
         function updateUploadStatus() {

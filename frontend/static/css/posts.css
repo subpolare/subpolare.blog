@@ -706,6 +706,142 @@ html[theme="dark"] .block-text {
     width: 30%;
 }
 
+/* Article controls adapted from vas3k.club (MIT, js/vendor/vas3k-club/LICENSE). */
+.post :is(details.spoiler, a[data-markdown-button]) {
+    --club-text-size: 19px;
+    font-size: var(--club-text-size);
+}
+
+@media (max-width: 570px) {
+    .post :is(details.spoiler, a[data-markdown-button]) {
+        --club-text-size: 15px;
+    }
+
+    .post details.spoiler {
+        line-height: 1.6;
+    }
+}
+
+.post span.spoiler {
+    border-radius: 0.2em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
+.post span.spoiler:not(.is-revealed) {
+    cursor: pointer;
+    color: transparent;
+    background: var(--text-color);
+    user-select: none;
+}
+
+.post span.spoiler:not(.is-revealed) * {
+    visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .post span.spoiler.is-revealed {
+        animation: reveal-spoiler 240ms ease-out;
+    }
+}
+
+@keyframes reveal-spoiler {
+    from {
+        background: var(--text-color);
+        box-shadow: 0 0 0 0 var(--text-color);
+    }
+    to {
+        background: transparent;
+        box-shadow: 0 0 0.5em 0.45em transparent;
+    }
+}
+
+.post details.spoiler {
+    margin-block: 1.2em;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+    color: var(--text-color);
+    font-weight: 400;
+    border: 1px solid color-mix(in srgb, var(--text-color) 32%, transparent);
+    border-radius: 0.6em;
+}
+
+.post .spoiler > summary {
+    cursor: pointer;
+    padding: 0.7em 1em;
+    font-family: var(--sans-font);
+    font-weight: 700;
+    background: color-mix(in srgb, currentColor 5%, transparent);
+    border-radius: inherit;
+}
+
+.post .spoiler > div {
+    padding: 1em;
+}
+
+.post > details.spoiler {
+    max-width: 900px;
+    margin-inline: auto;
+}
+
+.post details.spoiler > div > p {
+    padding: 0;
+    min-width: 0;
+    margin-block: 1.5em;
+}
+
+.post details.spoiler > div > :first-child {
+    margin-top: 0;
+}
+
+.post details.spoiler > div > :last-child {
+    margin-bottom: 0;
+}
+
+.post a[data-markdown-button] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-decoration: none !important;
+    font-weight: 700;
+    transition: 0.2s ease-out;
+}
+
+@media (max-width: 570px) {
+    .post a[data-markdown-button] {
+        font-size: calc(var(--club-text-size) * 0.9);
+        line-height: 1.2em;
+    }
+
+    .post a[data-markdown-button]:not(.button-small, .button-big) {
+        padding: 10px;
+    }
+}
+
+.post a[data-markdown-button].button-small {
+    font-size: calc(var(--club-text-size) * 0.9);
+}
+
+.post a[data-markdown-button].button-big {
+    font-size: calc(var(--club-text-size) * 1.6);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .post a[data-markdown-button]:hover {
+        color: var(--button-hover-color);
+        background-color: var(--button-hover-bg-color);
+        border: var(--button-hover-border);
+    }
+
+    .post a[data-markdown-button].button-inverted:hover {
+        background-color: var(--button-bg-color);
+        color: var(--button-color);
+        border: solid 2px var(--button-color);
+    }
+}
+
 .block-spoiler {
     cursor: pointer;
 }

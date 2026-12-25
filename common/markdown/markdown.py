@@ -3,6 +3,7 @@ from common.images import prepare_article_images
 
 from common.markdown.club_renderer import Vas3kRenderer
 from common.markdown.plugins.cite_block import cite_block
+from common.markdown.plugins.club_spoilers import club_spoilers
 from common.markdown.plugins.media_block import media_block
 from common.markdown.plugins.spoiler import spoiler
 from common.markdown.plugins.text_block import text_block
@@ -21,6 +22,7 @@ def markdown_text(text, renderer=Vas3kRenderer):
             text_block,
             media_block,
             spoiler,
+            club_spoilers,
             cite_block,
         ]
     )

@@ -302,6 +302,15 @@ class EditorTests(SimpleTestCase):
         save.assert_not_called()
         self.assertIn("no-store", response["Cache-Control"])
 
+    def test_preview_supports_both_spoiler_syntaxes_and_button_links(self):
+        source = "[[[\n[? old ?] >!short!<\n\n>! # Answer\n>! [.button Next](/next/)\n]]]"
+        html = json.loads(self.preview(source).content)["html"]
+        self.assertIn(markdown_text(source), html)
+        self.assertIn('class="block-spoiler"', html)
+        self.assertIn('<span class="spoiler" tabindex="0">short</span>', html)
+        self.assertIn('<details class="spoiler"><summary>Answer</summary>', html)
+        self.assertIn('data-markdown-button href="/next/">Next</a>', html)
+
     def test_preview_preserves_raw_html_and_post_styles(self):
         self.post.is_raw_html = True
         self.post.css = ".post { color: red; }"
