@@ -698,6 +698,10 @@ html[theme="dark"] .block-text {
     margin: 0;
 }
 
+.block-cite-multi > p + p {
+    margin-top: 1em;
+}
+
 .block-20 {
     width: 20%;
 }

@@ -75,6 +75,45 @@ class MarkdownRegressionTests(SimpleTestCase):
         self.assertIn('<strong>Bold</strong> and <del>gone</del>', html)
 
 
+class ArticleCiteTests(SimpleTestCase):
+    def test_explicit_separator_builds_one_citation_with_formatted_paragraphs(self):
+        source = "% **Один**\n%\n% Второй абзац на 50%\n%  \n% [Три](/test/)"
+        expected = (
+            '<div class="block-cite block-cite-multi"><p><strong>Один</strong></p>\n'
+            '<p>Второй абзац на 50%</p>\n<p><a href="/test/">Три</a></p>\n</div>\n'
+        )
+        self.assertEqual(markdown_text(source), expected)
+        self.assertEqual(markdown_text(source.replace("\n", "\r\n")), expected)
+        self.assertIn(expected, markdown_text(f"[[[\n{source}\n]]]"))
+
+    def test_legacy_citations_stay_separate_without_a_percent_separator(self):
+        for separator in ("\n", "\n\n"):
+            with self.subTest(separator=separator):
+                self.assertEqual(
+                    markdown_text("% One" + separator + "% Two"),
+                    '<div class="block-cite"><p>One</p>\n</div>\n'
+                    '<div class="block-cite"><p>Two</p>\n</div>\n',
+                )
+
+    def test_citation_ends_before_unrelated_text_quotes_and_other_citations(self):
+        source = "% One\n%\n% Two\n% Three\nOutside\n\n> Center\n>\n> Still centered"
+        self.assertEqual(
+            markdown_text(source),
+            '<div class="block-cite block-cite-multi"><p>One</p>\n<p>Two</p>\n</div>\n'
+            '<div class="block-cite"><p>Three</p>\n</div>\n<p>Outside</p>\n'
+            '<blockquote>\n<p>Center</p>\n<p>Still centered</p>\n</blockquote>\n',
+        )
+
+    def test_pending_paragraph_does_not_consume_text_or_show_a_marker(self):
+        self.assertEqual(markdown_text("% One\n%\n% \nOutside"), markdown_text("% One\nOutside"))
+        self.assertEqual(markdown_text("% One\n%\n% "), markdown_text("% One"))
+        self.assertEqual(markdown_text("% One\n%\nOutside"), markdown_text("% One\n\n%\nOutside"))
+
+    def test_literal_percent_signs_and_fenced_code(self):
+        source = "50% скидки\n\n~~~\n% One\n%\n% Two\n~~~"
+        self.assertEqual(markdown_text(source), '<p>50% скидки</p>\n<pre><code>% One\n%\n% Two\n</code></pre>\n')
+
+
 class ArticleSpoilerTests(SimpleTestCase):
     def test_inline_at_line_start_and_in_text_keeps_legacy_markup(self):
         html = markdown_text(">!one!<\n>!two!< then >!**three**!< and [? old ?]")
