@@ -302,6 +302,20 @@ class EditorTests(SimpleTestCase):
         save.assert_not_called()
         self.assertIn("no-store", response["Cache-Control"])
 
+    def test_preview_uses_article_photo_layout_without_saving(self):
+        photo = "![Photo](https://example.test/image.jpg)"
+        source = "[[[\n{{{\n" + "\n".join([photo] * 5) + "\n}}}\n]]]\n" + photo
+        with patch.object(Post, "save") as save:
+            html = json.loads(self.preview(source).content)["html"]
+        self.assertIn(markdown_text(source), html)
+        soup = BeautifulSoup(html, "html.parser")
+        rows = soup.select(".block-text > .block-media")
+        self.assertEqual([len(row.select("figure")) for row in rows], [3, 2])
+        self.assertIn("block-media__3", rows[0]["class"])
+        self.assertIn("block-media__2", rows[1]["class"])
+        self.assertEqual(len(soup.select(".post > .block-media__full img")), 1)
+        save.assert_not_called()
+
     def test_preview_preserves_percent_citations_and_centered_quotes(self):
         source = "[[[\n% Один\n%\n% Два\n\n> Три\n>\n> Четыре\n]]]"
         html = json.loads(self.preview(source).content)["html"]
