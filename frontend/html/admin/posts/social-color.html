@@ -1,0 +1,30 @@
+<div class="social-picker" data-preview-url="{% url 'admin:posts_post_social_preview' %}" data-post-id="{{ post_id }}">
+    <div class="social-picture" role="img" aria-label="Превью ссылки на статью">
+        <span class="social-status" role="status">Загружаю превью…</span>
+        <img alt="" width="1200" height="800" hidden>
+        <span class="social-ink" hidden></span>
+    </div>
+    <div class="social-options" role="radiogroup" aria-label="Цвет заголовка">
+        <strong>Цвет заголовка</strong>
+        <div class="social-presets">
+            {% for key, label in palettes.items %}
+                <label class="social-choice">
+                    <input type="radio" name="{{ name }}" id="{{ id }}_{{ key }}" value="{{ key }}"{% if value == key %} checked{% endif %}>
+                    <span class="social-swatch"></span>
+                    <span>{{ label }}</span>
+                </label>
+            {% endfor %}
+        </div>
+        <div class="social-custom">
+            <label class="social-choice">
+                <input type="radio" name="{{ name }}" id="{{ id }}_custom" value="custom"{% if custom %} checked{% endif %}>
+                <span>Свой цвет</span>
+            </label>
+            <div class="social-code">
+                <input type="color" value="{{ hex|default:'#D2E5ED' }}" aria-label="Выбрать свой цвет">
+                <input type="text" name="{{ name }}_hex" maxlength="7" value="{{ hex }}" placeholder="#RRGGBB"
+                       aria-label="Свой цвет в HEX" autocomplete="off" spellcheck="false">
+            </div>
+        </div>
+    </div>
+</div>

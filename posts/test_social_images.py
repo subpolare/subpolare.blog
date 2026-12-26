@@ -6,12 +6,51 @@ from django.test import RequestFactory, SimpleTestCase, override_settings
 from PIL import Image
 
 from posts.models import Post
-from posts.social_images import avatar_badge, post_social_image, render_card, social_image_url
+from posts.social_images import avatar_badge, fit_lines, post_social_image, render_card, social_image_url
+from posts.social_palettes import cover_colors, selected_color
 from posts.templatetags.posts import post_social_title
 
 
 @override_settings(ALLOWED_HOSTS=["testserver", "subpolare.com", "subpolare.ru"])
 class SocialImageTests(SimpleTestCase):
+    def test_explicit_choice_takes_precedence_over_the_coffee_exception(self):
+        coffee = Post(slug="coffee", type="blog")
+        self.assertEqual(selected_color(coffee), "moss")
+        for post in (Post(), Post(slug="coffee", type="world"), Post(slug="microscope", type="blog")):
+            self.assertEqual(selected_color(post), "fog")
+        for value in ("fog", "moss", "tide", "heather", "#ABCDEF"):
+            coffee.social_title_color = value
+            self.assertEqual(selected_color(coffee), value)
+
+    def test_six_reference_cover_families(self):
+        for pixel, fog, moss in (
+            ("#96ADCC", "#D2E5ED", "#CFE8D7"), ("#999999", "#E1E3EB", "#DFE6D8"),
+            ("#2C3B53", "#A2BBD1", "#99BCB2"), ("#39301B", "#ACBFC3", "#ADBD9E"),
+            ("#7591AA", "#D9DBE9", "#C5E2DB"), ("#A58D57", "#C4BFCD", "#C7C49E"),
+        ):
+            colors = cover_colors(Image.new("RGB", (18, 12), pixel))
+            self.assertEqual(list(colors), ["fog", "moss", "tide", "heather"])
+            self.assertEqual((colors["fog"], colors["moss"]), (fog, moss))
+
+    def test_card_breaks_and_custom_color(self):
+        self.assertEqual(fit_lines("Базовый лагерь Эвереста", True)[0], ["Базовый лагерь", "Эвереста"])
+        self.assertEqual(fit_lines("Итоги Года: 2025", True)[0], ["Итоги Года:", "2025"])
+        self.assertEqual(fit_lines("Морошка, ромашки и камчатские крабы", False)[0],
+                         ["Морошка, ромашки", "и камчатские крабы"])
+        with Image.open(BytesIO(render_card("Кофе", "", "Влад", "subpolare.ru", choice="#F01234"))) as image:
+            self.assertTrue(any(r > 220 and g < 45 and b < 85 for r, g, b in image.getdata()))
+
+    def test_url_tracks_color_and_reading_time(self):
+        post = Post(type="blog", slug="coffee", title="Кофе")
+        request = RequestFactory().get("/")
+        versions = set()
+        for value in (None, "fog", "tide", "heather", "#AACCEE"):
+            post.social_title_color = value
+            versions.add(social_image_url(request, post))
+        post.reading_time += 5
+        self.assertNotIn(social_image_url(request, post), versions)
+        self.assertEqual(len(versions), 5)
+
     def test_avatar_has_smooth_transparent_edges(self):
         badge = avatar_badge()
         alpha = badge.getchannel("A")
