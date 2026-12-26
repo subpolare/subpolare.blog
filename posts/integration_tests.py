@@ -116,6 +116,61 @@ class PostPersistenceTests(TestCase):
 
 
 
+class SocialPreviewAdminTests(TestCase):
+    def setUp(self):
+        owner = User.objects.create_superuser("Editor", "editor@example.test", None)
+        self.client.force_login(owner)
+        self.post = Post.objects.create(
+            slug="coffee", type="blog", author="Влад", title="Кофе", lang="ru",
+            created_at=timezone.now(), text="Первая строка\nВторая строка\n",
+        )
+        Post.objects.filter(pk=self.post.pk).update(html_cache="<p>Кэш</p>", reading_time=15)
+        self.url = reverse("admin:posts_post_change", args=[self.post.pk])
+        self.preview = reverse("admin:posts_post_social_preview")
+
+    def submit(self, choice, custom=""):
+        self.post.refresh_from_db()
+        post = self.post
+        data = {
+            "slug": post.slug, "type": post.type, "author": post.author, "title": post.title,
+            "text": post.text.replace("\n", "\r\n"), "html_cache": post.html_cache, "lang": "ru",
+            "word_count": post.word_count, "is_visible": "on", "social_title_color": choice,
+            "social_title_color_hex": custom,
+        }
+        for field in ("created_at", "published_at", "updated_at"):
+            data[field + "_0"] = getattr(post, field).strftime("%Y-%m-%d")
+            data[field + "_1"] = getattr(post, field).strftime("%H:%M:%S")
+        return self.client.post(self.url, data)
+
+    def test_palette_and_custom_color_save_only_one_field(self):
+        before = Post.objects.values().get(pk=self.post.pk)
+        self.assertContains(self.client.get(self.url), 'value="moss" checked')
+        for choice, code, stored in (("tide", "", "tide"), ("custom", "#abc123", "#ABC123"), ("fog", "", "fog")):
+            self.assertEqual(self.submit(choice, code).status_code, 302)
+            self.assertEqual(Post.objects.values().get(pk=self.post.pk), {**before, "social_title_color": stored})
+            self.assertContains(self.client.get(self.url), f'value="{choice}" checked')
+
+    def test_bad_color_and_unknown_palette_do_not_save(self):
+        for name, code in (("custom", "red"), ("custom", "#12XX56"), ("custom", ""), ("linen", "")):
+            self.assertEqual(self.submit(name, code).status_code, 200)
+            self.post.refresh_from_db()
+            self.assertIsNone(self.post.social_title_color)
+
+    def test_preview_requires_permission_and_does_not_save_edits(self):
+        data = {"post_id": self.post.pk, "title": "Unsaved"}
+        self.assertEqual(self.client.get(self.preview).status_code, 405)
+        response = self.client.post(self.preview, data)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertTrue(response.json()["mask"].startswith("data:image/png;base64,"))
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.title, "Кофе")
+        self.client.logout()
+        self.assertEqual(self.client.post(self.preview, data).status_code, 302)
+        self.client.force_login(User.objects.create_user("Staff", "staff@example.test", is_staff=True))
+        self.assertEqual(self.client.post(self.preview, data).status_code, 403)
+
+
 class ReadingTimeMigrationTests(TransactionTestCase):
     def test_backfills_existing_posts_without_changing_metadata(self):
         previous = [("posts", "0004_alter_post_slug_alter_post_unique_together")]

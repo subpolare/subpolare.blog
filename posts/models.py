@@ -22,6 +22,7 @@ class Post(models.Model):
     title = models.CharField(max_length=512, null=True, blank=True)
     subtitle = models.CharField(max_length=512, null=True, blank=True)
     image = models.URLField(null=True, blank=True)
+    social_title_color = models.CharField("Превью ссылки", max_length=7, null=True, blank=True)
 
     og_title = models.CharField(max_length=512, null=True, blank=True)
     og_image = models.URLField(null=True, blank=True)
