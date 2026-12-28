@@ -4,7 +4,7 @@ const {readFileSync} = require('node:fs');
 const {runInNewContext} = require('node:vm');
 const {join} = require('node:path');
 
-function setup() {
+function setup(options = {}) {
     const requests = [];
     const events = {};
     const fileInput = {addEventListener: (name, callback) => events[name] = callback};
@@ -52,18 +52,23 @@ function setup() {
         onFileUploaded() { pending--; },
         onFileUploadError() { pending--; },
         onFileRejected() { rejected++; },
+        ...options,
     });
     return {cm, events, requests, get pending() { return pending; }, get rejected() { return rejected; }};
 }
 
 const png = {name: 'test.png', type: 'image/png', size: 12};
 
-function articleEditor(text = '', selection = '') {
-    let toolbar, keys;
+function articleEditor(text = '', selection = '', dataset = {}) {
+    let toolbar, keys, attachments;
+    const listeners = {};
+    const field = {value: 'Title', defaultValue: 'Title'};
     const cm = {
         text, selection, cursor: {line: 0, ch: text.length},
         constructor: {Pass: Symbol('Pass'), countColumn: s => s.length},
+        getValue() { return this.text; },
         getCursor() { return this.cursor; },
+        coordsChar({left, top}) { return {line: top, ch: left}; },
         getLine(i) { return this.text.split('\n')[i]; },
         getSelection() { return this.selection; },
         listSelections() { return [{}]; },
@@ -74,10 +79,12 @@ function articleEditor(text = '', selection = '') {
             if (this.selection) this.text = value;
             else this.replaceRange(value, this.cursor, this.cursor);
         },
-        replaceRange(value, from, to) {
-            const offset = ({line, ch}) => this.text.split('\n').slice(0, line)
+        indexFromPos({line, ch}) {
+            return this.text.split('\n').slice(0, line)
                 .reduce((n, text) => n + text.length + 1, ch);
-            this.text = this.text.slice(0, offset(from)) + value + this.text.slice(offset(to));
+        },
+        replaceRange(value, from, to = from) {
+            this.text = this.text.slice(0, this.indexFromPos(from)) + value + this.text.slice(this.indexFromPos(to));
         },
         setCursor(line, ch) { this.cursor = {line, ch}; },
         addKeyMap(map) { keys = map; },
@@ -85,19 +92,118 @@ function articleEditor(text = '', selection = '') {
     };
     class EasyMDE {
         constructor(options) { this.codemirror = cm; toolbar = options.toolbar; }
+        value() { return cm.text; }
     }
-    const window = {EasyMDE, addEventListener() {}};
-    const form = {dataset: {}, querySelector: () => ({}), addEventListener() {}};
+    const listen = (name, callback) => { listeners[name] = callback; };
+    const window = {EasyMDE, addEventListener: listen};
+    const form = {dataset, isConnected: true, querySelector: () => ({}), querySelectorAll: () => [field], addEventListener: listen};
     const document = {
-        addEventListener(name, init) { if (name === 'DOMContentLoaded') init(); },
-        getElementById(id) { return id === 'post-editor' ? {closest: () => form} : null; },
+        addEventListener(name, init) {
+            if (name === 'DOMContentLoaded') init();
+            else listen(name, init);
+        },
+        getElementById(id) {
+            if (id === 'post-editor') return {closest: () => form, defaultValue: text};
+            return id === 'post-editor-status' ? {} : null;
+        },
         createElement() { return {}; },
     };
-    const inlineAttachment = {editors: {codemirror4: {attach() {}}}};
+    const inlineAttachment = {editors: {codemirror4: {attach(cm, options) { attachments = options; }}}};
     runInNewContext(readFileSync(join(__dirname, '../static/js/post-editor.js'), 'utf8'),
-        {document, window, EasyMDE, inlineAttachment, setTimeout() {}});
-    return {cm, keys, window, click(name) { toolbar.find(b => b.name === name).action({codemirror: cm}); }};
+        {document, window, EasyMDE, inlineAttachment, setTimeout() {}, clearTimeout() {}});
+    return {cm, keys, window, attachments, field, listeners,
+        click(name) { toolbar.find(b => b.name === name).action({codemirror: cm}); }};
 }
+
+test('one multi-file action reserves a gallery in order, ignoring rejected files', () => {
+    const calls = [];
+    const s = setup({insertFiles(markers, event) {
+        calls.push(event.type);
+        s.cm.inserted = markers.length;
+        s.cm.replaceRange('{{{\n' + markers.join('\n') + '\n}}}', s.cm.cursor);
+    }});
+    s.events.drop(s.cm, {type: 'drop', dataTransfer: {files: [png, {type: 'text/plain'}, png]},
+        preventDefault() {}, stopPropagation() {}});
+    assert.equal(s.cm.inserted, 2);
+    assert.equal(s.rejected, 1);
+    assert.equal(s.pending, 2);
+    s.requests[1].finish('{"uploaded":"https://i.test/2.png"}');
+    s.requests[0].finish('{"uploaded":"https://i.test/1.png"}');
+    assert.ok(s.cm.text.endsWith('{{{\n![](https://i.test/1.png)\n![](https://i.test/2.png)\n}}}'));
+    s.cm.cursor = s.cm.text.length;
+    s.events.change({target: {files: [png]}, stopPropagation() {}, preventDefault() {}});
+    s.requests[2].finish('{"uploaded":"https://i.test/3.png"}');
+    assert.deepEqual(calls, ['drop']);
+    assert.ok(s.cm.text.endsWith('![](https://i.test/3.png)'));
+});
+
+test('photo batches keep existing Markdown intact and reuse manual gallery tags', () => {
+    const files = ['A', 'B', 'C', 'D', 'E'];
+    const batch = '{{{\nA\nB\nC\nD\nE\n}}}';
+    const s = articleEditor('Before\n[Link](/)\nAfter');
+    s.attachments.insertFiles(files, {type: 'drop', clientX: 3, clientY: 1});
+    assert.equal(s.cm.text, 'Before\n[Link](/)\n\n' + batch + '\n\nAfter');
+    const manual = articleEditor('{{{.block-media__3\nOriginal\n}}}');
+    manual.cm.setCursor(2, 0);
+    manual.attachments.insertFiles(['A', 'B'], {type: 'paste'});
+    assert.equal(manual.cm.text, '{{{.block-media__3\nOriginal\nA\nB\n}}}');
+    const compact = articleEditor('{{{}}}');
+    compact.cm.setCursor(0, 3);
+    compact.attachments.insertFiles(['A', 'B'], {type: 'paste'});
+    assert.equal(compact.cm.text, '{{{\nA\nB\n}}}');
+    compact.cm.setCursor(3, 3);
+    compact.attachments.insertFiles(files, {type: 'change'});
+    assert.equal(compact.cm.text, '{{{\nA\nB\n}}}\n\n' + batch);
+    const inside = articleEditor('[[[\n\n]]]');
+    inside.cm.setCursor(1, 0);
+    inside.attachments.insertFiles(files, {type: 'change'});
+    assert.equal(inside.cm.text, '[[[\n\n' + batch + '\n\n]]]');
+    assert.equal(articleEditor('', '', {rawHtml: '1'}).attachments.insertFiles, null);
+});
+
+test('leaving warns only for unsaved text, fields, rejected submissions or active uploads', () => {
+    const s = articleEditor('Original');
+    function warns(editor) {
+        let prevented = false;
+        editor.listeners.beforeunload({preventDefault() { prevented = true; }});
+        return prevented;
+    }
+    assert.equal(warns(s), false);
+    s.cm.text += '!';
+    assert.equal(warns(s), true);
+    s.cm.text = 'Original';
+    assert.equal(warns(s), false);
+    s.field.value = 'Changed';
+    assert.equal(warns(s), true);
+    s.listeners.submit({defaultPrevented: true});
+    assert.equal(warns(s), true);
+    s.listeners.submit({defaultPrevented: false});
+    assert.equal(warns(s), false);
+    s.listeners.pageshow();
+    assert.equal(warns(s), true);
+    s.field.value = 'Title';
+    s.attachments.onFileReceived(png);
+    assert.equal(warns(s), true);
+    s.attachments.onFileUploaded();
+    assert.equal(warns(s), false);
+    assert.equal(warns(articleEditor('Invalid', '', {unsaved: '1'})), true);
+});
+
+test('only boosted navigation away from unsaved work goes through beforeunload', () => {
+    const s = articleEditor('Original');
+    let prevented = 0;
+    const paths = [];
+    s.window.location = {assign(path) { paths.push(path); }};
+    const request = boosted => s.listeners['htmx:configRequest']({
+        detail: {boosted, path: '/all/'}, preventDefault() { prevented++; },
+    });
+    request(true);
+    s.cm.text += '!';
+    request(false);
+    request(true);
+    assert.equal(prevented, 1);
+    assert.deepEqual(paths, ['/all/']);
+});
 
 test('spoiler toolbar wraps non-empty selected lines or inserts a separate block', () => {
     const selected = articleEditor('one\n\ntwo', 'one\n\ntwo');

@@ -3,6 +3,7 @@ from functools import wraps
 from urllib.parse import urlsplit
 
 import requests
+from bs4 import BeautifulSoup
 from django.conf import settings
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404
@@ -13,7 +14,10 @@ from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_POST
 from django.views.decorators.cache import never_cache
 
-from common.markdown.markdown import markdown_text
+from common.images import image_dimensions
+from common.markdown.markdown import article_markdown, markdown_text
+from common.markdown.plugins.media_block import layout_article_media, parse_media_block, photos_only
+from common.markdown.plugins.utils import parse_classes
 from posts.models import Post
 from posts.templatetags.posts import render_post_blocks
 
@@ -31,6 +35,50 @@ def admin_only(view):
     return wrapped
 
 
+def gallery_previews(text):
+    # Keep source positions only in this parser instance. A text block starts
+    # on its parent's current line, even when the first photo is on the next one.
+    blocks = []
+
+    def remember_block(block, match, state):
+        end = parse_media_block(block, match, state)
+        start = state.src.count("\n", 0, match.start())
+        parent = state.parent
+        while parent:
+            start += parent.src.count("\n", 0, parent.cursor)
+            parent = parent.parent
+        blocks.append((start, start + match.group().count("\n"), state.parent is not None, state.last_token()))
+        return end
+
+    parser = article_markdown()
+    parser.block.register("media_block", None, remember_block)
+    # Keep the registered caption formatters, but skip HTML for the rest of the draft.
+    renderer = parser.renderer
+    parser.renderer = None
+    _, state = parser.parse(text)
+    galleries = []
+    for start, end, in_text, token in blocks:
+        if not photos_only(token["children"]):
+            continue
+        rows = []
+        for row in layout_article_media([token], in_text=in_text):
+            images = []
+            for photo in photos_only(row["children"]):
+                # Only send plain captions and image URLs to the editor DOM.
+                html = renderer.render_token(photo, state)
+                caption = BeautifulSoup(html, "html.parser").find("figcaption")
+                src = photo["attrs"]["url"]
+                image = {"src": src, "caption": caption.get_text() if caption else ""}
+                dimensions = image_dimensions(src)
+                if dimensions:
+                    image["width"], image["height"] = dimensions
+                images.append(image)
+            classes = parse_classes(row["attrs"]["classes"] or "")
+            rows.append({"images": images, "classes": classes})
+        galleries.append({"start": start, "end": end, "rows": rows})
+    return galleries
+
+
 @never_cache
 @admin_only
 @require_POST
@@ -39,6 +87,8 @@ def preview_post(request, post_type, post_slug):
     text = request.POST.get("text", "")
     if len(text) > 100000:
         return JsonResponse({"error": "Текст слишком длинный"}, status=400)
+    if request.POST.get("mode") == "galleries":
+        return JsonResponse({"galleries": [] if post.is_raw_html else gallery_previews(text)})
     # Never call show_post: it writes html_cache, timestamps and view counts.
     html = text if post.is_raw_html else markdown_text(text)
     html = render_post_blocks(Context({

@@ -285,11 +285,51 @@ class EditorTests(SimpleTestCase):
                      "js/vendor/inline-attachment/codemirror4.js"):
             self.assertIsNotNone(finders.find(path), path)
 
-    def preview(self, text):
+    def preview(self, text, **options):
         with patch("posts.editor.get_object_or_404", return_value=self.post) as lookup:
-            response = self.dispatch(self.request("post", self.preview_url, {"text": text}))
+            response = self.dispatch(self.request("post", self.preview_url, {"text": text, **options}))
         lookup.assert_called_once_with(Post, type="blog", slug="editor-test", lang="ru")
         return response
+
+    def test_gallery_preview_tracks_lines_and_captions_without_saving(self):
+        photos = [f"![Фото **{i}**](https://img.test/{i}.webp)" for i in range(5)]
+        block = "{{{\n" + "\n".join(photos) + "\n}}}"
+        source = "[[[.note\nДо\n" + block + "\n]]]\n\n{{{.width-75.#photo\n" + photos[0] + "\n}}}"
+        before = self.post.__dict__.copy()
+        with patch.object(Post, "save") as save:
+            response = self.preview(source.replace("\n", "\r\n"), mode="galleries")
+        save.assert_not_called()
+        self.assertEqual(self.post.__dict__, before)
+        self.assertIn("no-store", response["Cache-Control"])
+        first, second = json.loads(response.content)["galleries"]
+        self.assertEqual((first["start"], first["end"], second["start"], second["end"]), (2, 8, 11, 13))
+        rows = first["rows"]
+        self.assertEqual([row["classes"] for row in rows], [["block-media__3"], ["block-media__2"]])
+        self.assertEqual([len(row["images"]) for row in rows], [3, 2])
+        self.assertEqual([img for row in rows for img in row["images"]], [
+            {"src": f"https://img.test/{i}.webp", "caption": f"Фото {i}"} for i in range(5)
+        ])
+        self.assertEqual(second["rows"][0]["classes"], ["width-75"])
+        with patch("posts.editor.image_dimensions", return_value=(600, 900)):
+            data = json.loads(self.preview(block, mode="galleries").content)
+            image = data["galleries"][0]["rows"][0]["images"][0]
+            self.assertEqual((image["width"], image["height"]), (600, 900))
+
+    def test_gallery_preview_handles_text_blocks_and_skips_non_galleries(self):
+        photo = '![Подпись](https://img.test/1.jpg "Свой заголовок")'
+        block = "{{{\n" + photo + "\n}}}"
+        text = f"[[[\n{block}\n]]]\n\n{block}"
+        inside, outside = json.loads(self.preview(text, mode="galleries").content)["galleries"]
+        self.assertEqual(inside["rows"][0]["classes"], [])
+        self.assertEqual(outside["rows"][0]["classes"], ["block-media__full"])
+        self.assertEqual(outside["rows"][0]["images"][0]["caption"], "Свой заголовок")
+        for source in (photo, "{{{\n" + photo, "{{{\n" + photo + "\nТекст\n}}}", "~~~\n" + block + "\n~~~",
+                       "{{{\n![](https://img.test/video.mp4)\n}}}"):
+            with self.subTest(source=source):
+                self.assertEqual(json.loads(self.preview(source, mode="galleries").content), {"galleries": []})
+        self.assertEqual(self.preview("x" * 100001, mode="galleries").status_code, 400)
+        self.post.is_raw_html = True
+        self.assertEqual(json.loads(self.preview(text, mode="galleries").content), {"galleries": []})
 
     def test_preview_uses_blog_plugins_without_mutating_post(self):
         text = "# Heading\n\n[[[.wide\n**Bold**\n]]]\n\n{{{\n![](https://example.test/a.png)\n}}}\n\n[? secret ?]\n\n% citation\n\n<div>raw html</div>"

@@ -9,6 +9,8 @@
 {% block body %}
 <div class="container block post-editor-page">
     <form action="." method="post" class="form"
+          {% if form.instance.is_raw_html %}data-raw-html="1"{% endif %}
+          {% if form.errors %}data-unsaved="1"{% endif %}
           data-preview-url="{% url 'preview_post' form.instance.type form.instance.slug %}"
           data-upload-url="{% url 'upload_post_image' %}">
         {% csrf_token %}
@@ -35,10 +37,10 @@
         <div class="form-row post-editor-shell">
             <label for="{{ form.text.id_for_label }}">{{ form.text.label }}</label>
             {{ form.text }}
-            <p id="post-editor-status" role="status" aria-live="polite"></p>
         </div>
 
-        <div class="form-row form-row-right">
+        <div class="form-row post-editor-actions">
+            <p id="post-editor-status" role="status" aria-live="polite"></p>
             <button type="submit" class="button button-red">{% trans "Сохранить" %}</button>
         </div>
     </form>

@@ -22,6 +22,19 @@ from posts.templatetags.posts import show_post
 class ArticlePhotoLayoutTests(SimpleTestCase):
     photo = "![Вид с крыши](https://example.test/roof.jpg)"
 
+    def test_webp_uses_the_same_photo_layout_only_in_article_markdown(self):
+        for filename in ("roof.webp", "roof.WEBP?size=800&crop=1", "roof.webp#photo"):
+            with self.subTest(filename=filename):
+                webp = self.photo.replace("roof.jpg", filename)
+                self.assertIn('class="block-media block-media__full"', markdown_text(webp))
+                mixed = "{{{\n" + webp + "\n" + self.photo + "\n}}}"
+                row = BeautifulSoup(markdown_text(mixed), "html.parser")
+                images = row.select(".block-media__2 img")
+                self.assertEqual([tag["src"].split("/")[-1] for tag in images], [filename, "roof.jpg"])
+                self.assertNotIn("<figure>", markdown_snippet(webp))
+        for filename in ("roof.webp.txt", "roof?url=image.webp", "roof.webpage"):
+            self.assertNotIn("<img", markdown_text(self.photo.replace("roof.jpg", filename)))
+
     def test_untagged_gallery_matches_manually_tagged_rows_exactly(self):
         sizes = {2: [2], 3: [3], 4: [2, 2], 5: [3, 2], 6: [3, 3],
                  7: [3, 2, 2], 8: [3, 3, 2], 9: [3, 3, 3], 10: [3, 3, 2, 2]}
