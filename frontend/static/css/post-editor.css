@@ -73,7 +73,11 @@
 }
 
 #post-editor-status {
-    margin: 10px 0;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
 }
 
 .post-editor-shell .editor-preview img,
@@ -105,8 +109,65 @@
     border-radius: 20px;
 }
 
-.post-editor-actions {
-    gap: 10px;
+.post-editor-shell .post-gallery-source span[data-img-src]::after {
+    display: none;
+}
+
+.post-editor-shell .post-editor-gallery {
+    display: flow-root;
+    font-size: 1em;
+    white-space: normal;
+}
+
+.post-editor-gallery .block-media {
+    max-width: min(100%, 1000px);
+}
+
+.post-editor-gallery .block-media__full {
+    max-width: 100%;
+}
+
+.post-editor-gallery .block-media figure {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.post-editor-gallery .block-media img {
+    display: block;
+    height: auto;
+}
+
+.post-editor-gallery .block-media img:not([width]) {
+    aspect-ratio: auto 3 / 2;
+}
+
+.post-editor-gallery .block-media__full figure img {
+    border-radius: 0;
+}
+
+.post-editor-page .post-editor-actions {
+    position: sticky;
+    z-index: 10;
+    bottom: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    background: var(--block-bg-color);
+}
+
+.post-editor-page:has(.CodeMirror-fullscreen) .post-editor-actions {
+    position: fixed;
+    left: 0;
+    padding-inline: 20px;
+}
+
+.post-editor-shell .EasyMDEContainer .CodeMirror-fullscreen,
+.post-editor-shell .editor-preview-active-side {
+    bottom: var(--editor-actions-height, calc(76px + env(safe-area-inset-bottom)));
+    min-height: 0;
 }
 
 @media (max-width: 700px) {
@@ -115,9 +176,11 @@
         min-height: 70vh;
     }
 
-    .post-editor-actions {
-        display: flex;
-        flex-direction: column;
-        align-items: stretch;
+    .post-editor-page .post-editor-actions button {
+        width: 100%;
+    }
+
+    .post-editor-page #post-editor-status {
+        flex-basis: 100%;
     }
 }

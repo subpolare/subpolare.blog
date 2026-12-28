@@ -58,6 +58,32 @@ class PostPersistenceTests(TestCase):
             self.client.get(self.post.get_absolute_url()), "<strong>fresh</strong>"
         )
 
+    def test_live_gallery_preview_is_read_only_until_explicit_save(self):
+        preview = reverse("preview_post", args=[self.post.type, self.post.slug])
+        photos = [f"![Фото {i}](https://img.test/{i}.webp)" for i in range(5)]
+        text = "{{{\n" + "\n".join(photos) + "\n}}}"
+        posts = Post.objects.filter(pk=self.post.pk)
+        posts.update(html_cache="<p>Old cache</p>")
+        before = posts.values().get()
+        data = {"text": text, "mode": "galleries"}
+        self.assertEqual(self.client.post(preview, data).status_code, 403)
+        response = self.client.post(preview, data, HTTP_X_CSRFTOKEN=self.csrf)
+        self.assertEqual(response.status_code, 200)
+        rows = response.json()["galleries"][0]["rows"]
+        self.assertEqual([len(row["images"]) for row in rows], [3, 2])
+        self.assertEqual(posts.values().get(), before)
+
+        response = self.client.post(self.edit_url, {
+            "csrfmiddlewaretoken": self.csrf, "title": self.post.title, "text": text,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.text, text)
+        article = self.client.get(self.post.get_absolute_url())
+        self.assertContains(article, 'class="block-media block-media__3"', count=1)
+        self.assertContains(article, 'class="block-media block-media__2"', count=1)
+        self.assertNotContains(article, "post-editor-gallery")
+
     def test_invalid_editor_submission_keeps_saved_post(self):
         response = self.client.post(self.edit_url, {
             "csrfmiddlewaretoken": self.csrf,
@@ -66,6 +92,7 @@ class PostPersistenceTests(TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Дождитесь загрузки изображений")
+        self.assertContains(response, 'data-unsaved="1"')
         self.post.refresh_from_db()
         self.assertEqual(self.post.title, "Original title")
         self.assertEqual(self.post.text, "Original text")

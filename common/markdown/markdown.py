@@ -10,8 +10,8 @@ from common.markdown.plugins.spotify import spotify
 from common.markdown.plugins.text_block import text_block
 
 
-def markdown_text(text, renderer=Vas3kRenderer):
-    markdown = mistune.create_markdown(
+def article_markdown(renderer=Vas3kRenderer):
+    return mistune.create_markdown(
         escape=False,
         hard_wrap=True,
         renderer=renderer(escape=False) if renderer else None,
@@ -28,7 +28,10 @@ def markdown_text(text, renderer=Vas3kRenderer):
             cite_block,
         ]
     )
-    html = markdown(text)
+
+
+def markdown_text(text, renderer=Vas3kRenderer):
+    html = article_markdown(renderer)(text)
     return prepare_article_images(html) if renderer is Vas3kRenderer else html
 
 

@@ -1,6 +1,7 @@
 import re
 
 IMAGE_RE = re.compile(r"(http(s?):)([/|.|\w|\s|-])*\.(?:jpg|jpeg|gif|png)")
+ARTICLE_IMAGE_RE = re.compile(IMAGE_RE.pattern + r"|https?://[^/?#\s]+/[^?#\s]*\.(?i:webp)(?:[?#]\S*)?$")
 VIDEO_RE = re.compile(r"(http(s?):)([/|.|\w|\s|-])*\.(?:mov|mp4|m4v|webm)")
 YOUTUBE_RE = re.compile(
     (

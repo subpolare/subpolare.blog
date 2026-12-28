@@ -1,12 +1,12 @@
 __all__ = ["media_block"]
 
 from common.markdown.plugins.utils import parse_classes_and_ids
-from common.regexp import IMAGE_RE
+from common.regexp import ARTICLE_IMAGE_RE
 
 MEDIA_BLOCK_PATTERN = r'\{{3}(?P<media_block_classes>[^\s]+)?(?P<media_block_text>[\s\S]+?)\}{3}'
 
 
-def _photos_only(blocks):
+def photos_only(blocks):
     """Keep image tokens (including captions) only if the entire block is photos."""
     photos = []
     for block in blocks:
@@ -19,7 +19,7 @@ def _photos_only(blocks):
                 continue
             if item["type"] == "text" and not item["raw"].strip():
                 continue
-            if item["type"] != "image" or not IMAGE_RE.match(item["attrs"]["url"]):
+            if item["type"] != "image" or not ARTICLE_IMAGE_RE.match(item["attrs"]["url"]):
                 return []
             photos.append(item)
     return photos
@@ -58,7 +58,7 @@ def layout_article_media(tokens, *, in_text=False):
             yield token
             continue
 
-        photos = _photos_only(blocks)
+        photos = photos_only(blocks)
         if len(photos) > 1 and token["type"] == "media_block":
             yield from _photo_rows(photos)
         elif len(photos) == 1 and not in_text:

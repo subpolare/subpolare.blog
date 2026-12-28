@@ -335,38 +335,29 @@ function isFileAllowed(file, settings) {
         }
     };
 
-    /**
-     * Called when a file has been inserted, either by drop or paste
-     *
-     * @param  {File} file
-     * @return {Void}
-     */
-    inlineAttachment.prototype.onFileInserted = function (file) {
-        if (this.settings.onFileReceived.call(this, file) !== false) {
-            this.lastValue = this.settings.progressText.replace("...", "... " + (++inlineAttachment.uploadCounter));
-            this.editor.insertValue(this.lastValue);
-            return true;
-        }
-        return false;
-    };
-
-    /**
-     * Called when a paste event occured
-     * @param  {Event} e
-     * @return {Boolean} if the event was handled
-     */
-    // One context per file: concurrent uploads must not share lastValue.
+    // Reserve all positions in one edit, before any upload can finish.
     inlineAttachment.uploadCounter = 0;
-    inlineAttachment.prototype.upload = function (file) {
-        if (!file || !isFileAllowed(file, this.settings)) {
-            this.settings.onFileRejected(file);
-            return;
+    inlineAttachment.prototype.uploadFiles = function (files, event) {
+        const batch = [];
+        for (const file of files) {
+            if (!file || !isFileAllowed(file, this.settings)) {
+                this.settings.onFileRejected(file);
+                continue;
+            }
+            const attachment = new inlineAttachment(this.settings, this.editor);
+            if (attachment.settings.onFileReceived.call(attachment, file) === false) continue;
+            attachment.lastValue = this.settings.progressText.replace("...", "... " + (++inlineAttachment.uploadCounter));
+            batch.push({file, attachment});
         }
-        const attachment = new inlineAttachment(this.settings, this.editor);
-        if (!attachment.onFileInserted(file)) return;
-        uploadFile(file, attachment.settings,
-            attachment.onFileUploadResponse.bind(attachment),
-            attachment.onFileUploadError.bind(attachment));
+        if (!batch.length) return;
+        const markers = batch.map(item => item.attachment.lastValue);
+        if (markers.length > 1 && this.settings.insertFiles) this.settings.insertFiles(markers, event);
+        else this.editor.insertValue(markers.join(""));
+        for (const {file, attachment} of batch) {
+            uploadFile(file, attachment.settings,
+                attachment.onFileUploadResponse.bind(attachment),
+                attachment.onFileUploadError.bind(attachment));
+        }
     };
     inlineAttachment.prototype.onPaste = function (event) {
         const data = event.clipboardData;
@@ -375,17 +366,17 @@ function isFileAllowed(file, settings) {
             .map(item => item.getAsFile()) : Array.from(data.files || []);
         if (!files.length) return false;
         event.preventDefault();
-        files.forEach(file => this.upload(file));
+        this.uploadFiles(files, event);
         return true;
     };
     inlineAttachment.prototype.onDrop = function (event) {
         const files = Array.from(event.dataTransfer.files || []);
         if (!files.length) return false;
-        files.forEach(file => this.upload(file));
+        this.uploadFiles(files, event);
         return true;
     };
     inlineAttachment.prototype.onFileInputUpload = function (event) {
-        Array.from(event.target.files).forEach(file => this.upload(file));
+        this.uploadFiles(Array.from(event.target.files), event);
         event.target.value = "";
         return true;
     };

@@ -4,7 +4,7 @@ from urllib.parse import unquote, urlsplit
 from slugify import slugify
 
 from common.markdown.plugins.media_block import layout_article_media
-from common.regexp import IMAGE_RE, VIDEO_RE, YOUTUBE_RE, TWITTER_RE
+from common.regexp import ARTICLE_IMAGE_RE, IMAGE_RE, VIDEO_RE, YOUTUBE_RE, TWITTER_RE
 
 
 BUTTON_CLASSES = {"button", "button-small", "button-big", "button-blue", "button-red", "button-inverted"}
@@ -69,7 +69,8 @@ class Vas3kRenderer(mistune.HTMLRenderer):
         return f'<a href="{mistune.escape(url)}">{mistune.escape(url)}</a>'
 
     def embed(self, src, alt="", title=None):
-        if IMAGE_RE.match(src):
+        image_re = IMAGE_RE if self.escape_enabled else ARTICLE_IMAGE_RE
+        if image_re.match(src):
             return self.simple_image(src, alt, title)
 
         if YOUTUBE_RE.match(src):

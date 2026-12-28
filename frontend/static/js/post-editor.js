@@ -220,6 +220,174 @@
         updatePreview();
     }
 
+    function insertPhotos(cm, markers, event) {
+        const point = event.type === "drop"
+            ? cm.coordsChar({left: event.clientX, top: event.clientY}, "window")
+            : cm.getCursor("to");
+        // Never split a sentence, a Markdown link or a block delimiter on drop.
+        const line = cm.getLine(point.line);
+        const closing = line.match(/(?:\]\]\]|\}\}\})\s*$/);
+        const pos = {line: point.line, ch: line.length};
+        if (closing && point.ch < closing.index + 3) pos.ch = closing.index;
+        else if (!point.ch && !/^\s*(?:\[\[\[|\{\{\{)/.test(line)) pos.ch = 0;
+        const source = cm.getValue();
+        const offset = cm.indexFromPos(pos);
+        const left = source.slice(0, offset);
+        const right = source.slice(offset);
+        const inside = left.lastIndexOf("{{{") > left.lastIndexOf("}}}") && right.includes("}}}");
+        const photos = markers.join("\n");
+        const block = inside ? photos : "{{{\n" + photos + "\n}}}";
+        const gap = inside ? "\n" : "\n\n";
+        const prefix = !left || left.endsWith(gap) ? "" : left.endsWith("\n") ? "\n" : gap;
+        const suffix = !right || right.startsWith(gap) ? "" : right.startsWith("\n") ? "\n" : gap;
+        cm.replaceRange(prefix + block + suffix, pos, pos, "insertPhotos");
+    }
+
+    function galleryNode(rows) {
+        const node = document.createElement("div");
+        node.className = "post post-editor-gallery";
+        for (const {classes, images} of rows) {
+            const group = document.createElement("div");
+            group.className = "block-media";
+            for (const name of classes) {
+                if (/^(?:block-media__(?:full|2|3|body|left|right)|width-(?:50|75))$/.test(name)) {
+                    group.classList.add(name);
+                }
+            }
+            for (const {src, caption, width, height} of images) {
+                const figure = document.createElement("figure");
+                const image = document.createElement("img");
+                image.loading = "lazy";
+                image.draggable = false;
+                image.alt = caption;
+                if (width && height) {
+                    image.width = width;
+                    image.height = height;
+                }
+                image.src = src;
+                figure.append(image);
+                if (caption) {
+                    const label = document.createElement("figcaption");
+                    label.textContent = caption;
+                    figure.append(label);
+                }
+                group.append(figure);
+            }
+            node.append(group);
+        }
+        return node;
+    }
+
+    function attachGalleries(cm, previewUrl, csrfToken) {
+        const widgets = new Map();
+        let timer, controller;
+
+        function remove(line, item) {
+            item.observer.disconnect();
+            item.widget.clear();
+            for (const handle of item.source) cm.removeLineClass(handle, "wrap", "post-gallery-source");
+            widgets.delete(line);
+        }
+
+        function show(galleries) {
+            cm.operation(() => {
+                const pending = new Map();
+                for (const {start, end, rows} of galleries) {
+                    const line = cm.getLineHandle(end);
+                    if (!line) continue;
+                    if (pending.has(line)) pending.get(line).rows.push(...rows);
+                    else pending.set(line, {start, end, rows});
+                }
+                // Remove the previous line classes before marking overlapping ranges.
+                for (const [line, item] of widgets) {
+                    const next = pending.get(line);
+                    if (next && item.key === JSON.stringify(next.rows) &&
+                        item.source.length === next.end - next.start + 1 &&
+                        item.source.every((handle, i) => handle === cm.getLineHandle(next.start + i))) {
+                        pending.delete(line);
+                    } else {
+                        remove(line, item);
+                    }
+                }
+                for (const [line, {start, end, rows}] of pending) {
+                    const source = [];
+                    for (let i = start; i <= end; i++) {
+                        source.push(cm.addLineClass(i, "wrap", "post-gallery-source"));
+                    }
+                    const node = galleryNode(rows);
+                    const widget = cm.addLineWidget(line, node);
+                    const observer = new ResizeObserver(() => {
+                        // CodeMirror can detach a line while its images are loading.
+                        if (node.isConnected && cm.getLineNumber(line) !== null) widget.changed();
+                    });
+                    observer.observe(node);
+                    widgets.set(line, {widget, observer, key: JSON.stringify(rows), source});
+                }
+            });
+        }
+
+        async function refresh() {
+            const text = cm.getValue();
+            if (!text.includes("{{{")) return show([]);
+            const request = new AbortController();
+            controller = request;
+            const timeout = setTimeout(() => request.abort(), 15000);
+            try {
+                const response = await fetch(previewUrl, {
+                    method: "POST",
+                    headers: {"X-CSRFToken": csrfToken, "Accept": "application/json"},
+                    body: new URLSearchParams({text, mode: "galleries"}),
+                    signal: request.signal
+                });
+                if (!response.ok) throw new Error("Gallery preview failed");
+                const {galleries} = await response.json();
+                if (controller !== request) return;
+                if (cm.getValue() !== text) return schedule();
+                show(galleries);
+            } catch (error) {
+                // Fall back to EasyMDE's regular image previews until the next edit.
+                if (controller === request) show([]);
+            } finally {
+                clearTimeout(timeout);
+            }
+        }
+
+        function schedule(delay = 400) {
+            clearTimeout(timer);
+            controller?.abort();
+            controller = null;
+            timer = setTimeout(refresh, delay);
+        }
+
+        cm.on("changes", (cm, changes) => {
+            for (const change of changes) {
+                const lines = [...change.text, ...change.removed, cm.getLine(change.from.line)];
+                if (lines.some(line => /[{}\[\]~`]/.test(line))) return schedule();
+                const left = cm.getRange({line: 0, ch: 0}, change.from);
+                if (left.lastIndexOf("{{{") > left.lastIndexOf("}}}")) return schedule();
+            }
+        });
+        schedule(0);
+    }
+
+    function keepCaretVisible(cm, actions) {
+        if (window.ResizeObserver) {
+            new ResizeObserver(() => {
+                actions.closest("form").style.setProperty("--editor-actions-height", actions.offsetHeight + "px");
+            }).observe(actions);
+        }
+        let frame;
+        cm.on("cursorActivity", () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                if (!cm.hasFocus() || cm.getOption("fullScreen") || cm.somethingSelected()) return;
+                const bottom = cm.cursorCoords(null, "window").bottom;
+                const limit = actions.getBoundingClientRect().top - 12;
+                if (bottom > limit) window.scrollBy(0, bottom - limit);
+            });
+        });
+    }
+
     document.addEventListener("DOMContentLoaded", function () {
         const textarea = document.getElementById("post-editor");
 
@@ -239,6 +407,7 @@
         fileInput.accept = allowedTypes.join();
         let uploads = 0;
         let uploadError = "";
+        let submission;
         const unfinishedUpload = /!\[(?:Загружаю файл|Ошибка загрузки файла)\.\.\. \d+\]\(\)/;
 
         // Each EasyMDE preview pane owns its request: stale responses cannot replace new text.
@@ -418,6 +587,7 @@
 
         inlineAttachment.editors.codemirror4.attach(editor.codemirror, {
             fileInputEl: fileInput,
+            insertFiles: form.dataset.rawHtml ? null : (markers, event) => insertPhotos(editor.codemirror, markers, event),
             uploadUrl: form.dataset.uploadUrl,
             uploadMethod: "POST",
             uploadFieldName: "media",
@@ -458,17 +628,36 @@
             }
         });
 
+        if (!form.dataset.rawHtml) attachGalleries(editor.codemirror, form.dataset.previewUrl, csrfToken);
+        keepCaretVisible(editor.codemirror, form.querySelector(".post-editor-actions"));
         editor.codemirror.on("change", updateUploadStatus);
         form.addEventListener("submit", function (event) {
             if (uploads || unfinishedUpload.test(editor.value())) {
                 event.preventDefault();
                 updateUploadStatus();
+            } else {
+                submission = event;
             }
         });
+        function hasUnsavedChanges() {
+            return uploads || form.dataset.unsaved || editor.value() !== textarea.defaultValue ||
+                Array.from(form.querySelectorAll('input[type="text"], input[type="url"]'))
+                    .some(input => input.value !== input.defaultValue);
+        }
+
+        window.addEventListener("pageshow", () => { submission = null; });
         window.addEventListener("beforeunload", function (event) {
-            if (uploads) {
+            if (submission && !submission.defaultPrevented) return;
+            if (hasUnsavedChanges()) {
                 event.preventDefault();
                 event.returnValue = "";
+            }
+        });
+        // The header's boosted links otherwise replace the form without a beforeunload event.
+        document.addEventListener("htmx:configRequest", function (event) {
+            if (event.detail.boosted && form.isConnected && hasUnsavedChanges()) {
+                event.preventDefault();
+                window.location.assign(event.detail.path);
             }
         });
 
