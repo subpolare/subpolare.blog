@@ -8,6 +8,7 @@ from django.views.decorators.cache import never_cache
 from posts.forms import PostEditForm
 from posts.editor import admin_only
 from posts.models import Post
+from posts.social_palettes import PALETTES
 from posts.renderers import render_list, render_list_all, render_post
 from subpolare.posts import POST_TYPES
 from map.views import public_markers
@@ -120,10 +121,15 @@ def edit_post(request, post_type, post_slug):
         form = PostEditForm(request.POST, instance=post)
         if form.is_valid():
             form.save()
-            return redirect("show_post", post_type=post.type, post_slug=post.slug)
+            target = "show_post" if post.is_published() else "edit_post"
+            return redirect(target, post_type=post.type, post_slug=post.slug)
     else:
         form = PostEditForm(instance=post)
 
     return render(request, "posts/edit.html", {
         "form": form,
+        "palettes": PALETTES,
+        # Keep the working preview URL even if a submitted address failed validation.
+        "post_type": post_type,
+        "post_slug": post_slug,
     })

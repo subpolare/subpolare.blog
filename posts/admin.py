@@ -1,18 +1,13 @@
-from base64 import b64encode
-from io import BytesIO
-
 from django import forms
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
-from django.http import JsonResponse
 from django.template.loader import render_to_string
 from django.urls import path
 from django.utils.decorators import method_decorator
 from django.views.decorators.http import require_POST
-from PIL import Image
 
 from posts.models import Post
-from posts.social_images import card_domain, card_fields, card_layers, cover_path
+from posts.social_preview import social_preview_response
 from posts.social_palettes import HEX_COLOR, PALETTES, selected_color
 
 
@@ -78,12 +73,6 @@ class PostAdminForm(forms.ModelForm):
         return cleaned
 
 
-def image_data(image, fmt):
-    output = BytesIO()
-    image.save(output, fmt, quality=92)
-    return f"data:image/{fmt.lower()};base64," + b64encode(output.getvalue()).decode("ascii")
-
-
 class PostAdmin(admin.ModelAdmin):
     form = PostAdminForm
     list_display = (
@@ -116,15 +105,7 @@ class PostAdmin(admin.ModelAdmin):
         for key in ("image", "og_image", "title", "og_title", "subtitle", "author"):
             if key in request.POST:
                 setattr(post, key, request.POST[key].strip()[:Post._meta.get_field(key).max_length])
-        title, subtitle, author, image, minutes, _ = card_fields(post)
-        canvas, mask, colors = card_layers(title, subtitle, author, card_domain(request), cover_path(image), minutes)
-        alpha = Image.new("L", canvas.size, 255)
-        alpha.putalpha(mask)
-        return JsonResponse({
-            "background": image_data(canvas, "JPEG"),
-            "mask": image_data(alpha, "PNG"),
-            "colors": colors,
-        })
+        return social_preview_response(request, post)
 
     def save_model(self, request, obj, form, change):
         if change and form.changed_data == ["social_title_color"]:

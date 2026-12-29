@@ -1,55 +1,156 @@
 {% extends "layout.html" %}
 {% load i18n static %}
 
+{% block title %}{{ form.title.value|default:"Статья" }} · Редактор{% endblock %}
 {% block css %}
     <link rel="stylesheet" href="{% static 'js/vendor/easymde/easymde.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/post-editor.css' %}?v={{ settings.STYLES_HASH }}">
 {% endblock %}
+{% block body_class %}editor-workspace{% endblock %}
+{% block menu %}{% endblock %}
+{% block footer %}{% endblock %}
 
 {% block body %}
-<div class="container block post-editor-page">
-    <form action="." method="post" class="form"
-          {% if form.instance.is_raw_html %}data-raw-html="1"{% endif %}
-          {% if form.errors %}data-unsaved="1"{% endif %}
-          data-preview-url="{% url 'preview_post' form.instance.type form.instance.slug %}"
-          data-upload-url="{% url 'upload_post_image' %}">
-        {% csrf_token %}
-
-        {% if form.errors %}
-            <div>{{ form.errors }}</div>
-        {% endif %}
-
-        <div class="form-row form-row-row">
-            <label for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
-            {{ form.title }}
+<form action="." method="post" class="post-editor-page" novalidate
+      {% if form.instance.is_raw_html %}data-raw-html="1"{% endif %}
+      {% if form.errors %}data-unsaved="1"{% endif %}
+      data-preview-url="{% url 'preview_post' post_type post_slug %}"
+      data-upload-url="{% url 'upload_post_image' %}">
+    {% csrf_token %}
+    {{ form.image.as_hidden }}
+    {{ form.social_title_color }}
+    <header class="editor-top">
+        <div>
+            <a class="identity" href="{% url 'index' %}">
+                <img src="{% static 'images/logo_128.png' %}" width="32" height="32" alt="">subpolare
+            </a>
+            <button type="button" class="theme-switcher" onclick="toggleTheme(event)" aria-label="Тёмная тема" aria-pressed="false">
+                <span data-icon="sun"></span><span data-icon="moon"></span>
+            </button>
+            <button type="button" class="trigger" data-open="properties" aria-haspopup="dialog">
+                <span data-icon="settings"></span>Свойства статьи
+            </button>
         </div>
-
-        <div class="form-row form-row-row">
-            <label for="{{ form.subtitle.id_for_label }}">{{ form.subtitle.label }}</label>
-            {{ form.subtitle }}
+    </header>
+    <main>
+        {% if form.errors %}<div class="editor-errors" role="alert">{{ form.errors }}</div>{% endif %}
+        <div class="editor-heading">
+            <img class="editor-hero" data-cover alt="" {% if form.image.value %}src="{{ form.image.value }}"{% endif %}>
+            <div class="headings">{{ form.title }}{{ form.subtitle }}</div>
+            <button type="button" class="change-cover" data-open="cover" aria-haspopup="dialog">
+                <span data-icon="image"></span>Обложка
+            </button>
         </div>
-
-        <div class="form-row form-row-row">
-            <label for="{{ form.image.id_for_label }}">{{ form.image.label }}</label>
-            {{ form.image }}
-        </div>
-
-        <div class="form-row post-editor-shell">
-            <label for="{{ form.text.id_for_label }}">{{ form.text.label }}</label>
+        <div class="post-editor-shell">
+            <label for="post-editor" class="sr-only">Текст статьи</label>
             {{ form.text }}
         </div>
-
-        <div class="form-row post-editor-actions">
-            <p id="post-editor-status" role="status" aria-live="polite"></p>
-            <button type="submit" class="button button-red">{% trans "Сохранить" %}</button>
+    </main>
+    <footer class="post-editor-actions">
+        <div>
+            <span class="editor-state"><span data-icon="article"></span><span id="editor-state"></span></span>
+            <span id="post-editor-status" role="status" aria-live="polite"></span>
+            <kbd>⌘ S</kbd>
+            <button type="submit" class="primary">{% trans "Сохранить" %}</button>
         </div>
-    </form>
-</div>
+    </footer>
+    <dialog id="properties" aria-labelledby="properties-title">
+        <div class="modal-title">
+            <strong id="properties-title">Свойства статьи</strong>
+            <button type="button" data-close aria-label="Закрыть" data-icon="close" autofocus></button>
+        </div>
+        <div class="modal-grid">
+            <section class="stack">
+                <div class="field">
+                    <label for="id_slug">Адрес статьи</label>
+                    <div class="path">
+                        <span id="address-prefix" data-host="{{ form.instance.get_host }}">{{ form.instance.get_host }}/{{ form.type.value }}/</span>{{ form.slug }}<span>/</span>
+                        <button type="button" id="copy-address" aria-label="Скопировать адрес" data-icon="copy"></button>
+                    </div>
+                    <small id="address-note" hidden>После сохранения старый адрес перестанет открываться.</small>
+                    {{ form.slug.errors }}
+                </div>
+                <div class="field cover-field">
+                    Обложка статьи
+                    <div class="cover-img">
+                        <img data-cover alt="" {% if form.image.value %}src="{{ form.image.value }}"{% endif %}>
+                        <button type="button" class="change-cover" data-open="cover" aria-haspopup="dialog">
+                            <span data-icon="image"></span>Сменить
+                        </button>
+                    </div>
+                    {{ form.image.errors }}
+                </div>
+                <div class="pair">
+                    <label class="field">Раздел {{ form.type }}</label>
+                    <label class="field">Автор {{ form.author }}</label>
+                </div>
+                <div class="switches">
+                    <label>Опубликовано<input type="hidden" name="is_visible" value="">{{ form.is_visible }}</label>
+                    <label>Показывать на главной<input type="hidden" name="is_visible_on_home_page" value="">{{ form.is_visible_on_home_page }}</label>
+                </div>
+            </section>
+            <section class="stack">
+                <div class="field">
+                    Превью ссылки
+                    <button class="social-art" type="button" data-open="zoom" aria-label="Увеличить превью">
+                        <img alt="" hidden><span class="ink" hidden></span><span role="status">Загружаю превью…</span>
+                    </button>
+                </div>
+                <div class="field">
+                    Цвет заголовка
+                    <div class="swatches" role="group" aria-label="Цвет заголовка">
+                        {% for key, label in palettes.items %}
+                            <button type="button" data-tone="{{ key }}"><i data-icon="check"></i>{{ label }}</button>
+                        {% endfor %}
+                        <button type="button" data-tone="custom"><i data-icon="plus"></i>Свой</button>
+                    </div>
+                    <div class="custom" hidden>
+                        <input type="color" id="picker" aria-label="Выбрать цвет">
+                        <input type="text" id="hex" maxlength="7" placeholder="#C7C49E" aria-label="Код цвета" spellcheck="false">
+                    </div>
+                    {{ form.social_title_color.errors }}
+                </div>
+                <label class="field">Описание в ссылке {{ form.og_description }}</label>
+            </section>
+        </div>
+        <div class="modal-bottom">
+            <span id="properties-status" role="status">Изменения применятся при сохранении статьи</span>
+            <button type="button" class="primary" data-close>Готово</button>
+        </div>
+    </dialog>
+    <dialog id="cover" aria-labelledby="cover-title">
+        <div class="modal-title">
+            <strong id="cover-title">Обложка статьи</strong>
+            <button type="button" data-close data-icon="close" aria-label="Закрыть" autofocus></button>
+        </div>
+        <div class="stack">
+            <div class="samples" aria-label="Фотографии статьи"></div>
+            <label class="field">Адрес картинки
+                <input type="url" id="picture-url" placeholder="https://…" maxlength="200" spellcheck="false">
+            </label>
+            <input id="cover-file" hidden type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+            <div role="status" id="cover-status"></div>
+            <div class="cover-actions">
+                <button type="button" class="trigger" id="browse-cover"><span data-icon="clip"></span>Загрузить</button>
+                <button type="button" class="primary" id="apply-cover">Применить</button>
+            </div>
+        </div>
+    </dialog>
+    <dialog id="zoom" aria-labelledby="zoom-title">
+        <div class="modal-title">
+            <strong id="zoom-title">Как выглядит ссылка</strong>
+            <button type="button" data-close aria-label="Закрыть" data-icon="close" autofocus></button>
+        </div>
+        <div class="social-art"><img alt="Превью ссылки"><span class="ink"></span></div>
+        <div class="card-copy"><strong></strong><span></span><small>{{ form.instance.get_host }}</small></div>
+    </dialog>
+</form>
 {% endblock %}
 
 {% block js %}
     <script src="{% static 'js/vendor/easymde/easymde.min.js' %}"></script>
     <script src="{% static 'js/vendor/inline-attachment/core.js' %}?v={{ settings.STYLES_HASH }}"></script>
     <script src="{% static 'js/vendor/inline-attachment/codemirror4.js' %}?v={{ settings.STYLES_HASH }}"></script>
+    <script src="{% static 'js/post-properties.js' %}?v={{ settings.STYLES_HASH }}"></script>
     <script src="{% static 'js/post-editor.js' %}?v={{ settings.STYLES_HASH }}"></script>
 {% endblock %}

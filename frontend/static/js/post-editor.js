@@ -193,33 +193,6 @@
         });
     }
 
-    function attachImagePreview() {
-        const input = document.getElementById("id_image");
-        const preview = document.getElementById("post-image-preview");
-
-        if (!input || !preview) {
-            return;
-        }
-
-        const image = preview.querySelector("img");
-
-        function updatePreview() {
-            const value = input.value.trim();
-
-            if (!value) {
-                preview.hidden = true;
-                image.removeAttribute("src");
-                return;
-            }
-
-            image.src = value;
-            preview.hidden = false;
-        }
-
-        input.addEventListener("input", updatePreview);
-        updatePreview();
-    }
-
     function insertPhotos(cm, markers, event) {
         const point = event.type === "drop"
             ? cm.coordsChar({left: event.clientX, top: event.clientY}, "window")
@@ -370,11 +343,33 @@
         schedule(0);
     }
 
+    function stylePreviewLinks(root) {
+        // srcdoc cannot execute external-link-favicons.js. Reserve exactly the same
+        // space for link icons in text blocks and captions as the reader does.
+        const internal = location.hostname.replace(/^www\./i, "");
+        const links = root.querySelectorAll(".post .block-text a, .post figcaption a");
+        for (const link of links) {
+            const domain = link.hostname.replace(/^www\./i, "").toLowerCase();
+            if (!domain || domain.includes(internal) ||
+                link.hasAttribute("data-markdown-button") || link.querySelector(".link-favicon")) continue;
+            const host = domain === "maps.app.goo.gl" ? "maps.google.com" :
+                domain.endsWith(".goo.gl") ? "google.com" : domain;
+            const img = root.createElement("img");
+            img.className = "link-favicon";
+            img.alt = "";
+            img.decoding = "async";
+            img.loading = "lazy";
+            img.referrerPolicy = "no-referrer";
+            img.src = "https://www.google.com/s2/favicons?domain=" + encodeURIComponent(host) + "&sz=32";
+            link.prepend(img, "\u00a0");
+        }
+    }
+
     function keepCaretVisible(cm, actions) {
         if (window.ResizeObserver) {
             new ResizeObserver(() => {
                 actions.closest("form").style.setProperty("--editor-actions-height", actions.offsetHeight + "px");
-            }).observe(actions);
+            }).observe(actions, {box: "border-box"});
         }
         let frame;
         cm.on("cursorActivity", () => {
@@ -429,12 +424,17 @@
         const previews = new WeakMap();
         function previewRender(text, pane) {
             const previous = previews.get(pane);
-            if (previous && previous.text === text && !previous.failed) return null;
+            const params = new URLSearchParams({text});
+            for (const key of ["title", "subtitle", "image", "type"]) {
+                params.set(key, form.elements[key].value);
+            }
+            const signature = params.toString();
+            if (previous && previous.signature === signature && !previous.failed) return null;
             if (previous) {
                 clearTimeout(previous.timer);
                 previous.controller.abort();
             }
-            const state = {controller: new AbortController(), text: text};
+            const state = {controller: new AbortController(), signature};
             previews.set(pane, state);
             state.timer = setTimeout(async function () {
                 const timeout = setTimeout(() => state.controller.abort(), 15000);
@@ -443,12 +443,14 @@
                         method: "POST",
                         credentials: "same-origin",
                         headers: {"X-CSRFToken": csrfToken, "Accept": "application/json"},
-                        body: new URLSearchParams({text}),
+                        body: params,
                         signal: state.controller.signal
                     });
                     if (!response.ok) throw new Error("Preview failed");
                     const result = await response.json();
                     if (previews.get(pane) !== state) return;
+                    const oldFrame = pane.querySelector("iframe");
+                    const position = oldFrame?.contentWindow?.scrollY || 0;
                     const frame = document.createElement("iframe");
                     frame.className = "post-editor-preview-frame";
                     frame.title = "Предпросмотр поста";
@@ -460,6 +462,13 @@
                         if (!document) return;
                         syncPreviewTheme(frame);
                         initializeSpoilers(document);
+                        stylePreviewLinks(document);
+                        if (!/iPad|iPhone|iPod|OS X/.test(navigator.userAgent) && window.twemoji) {
+                            window.twemoji.parse(document.body, {
+                                base: "https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/"
+                            });
+                        }
+                        if (position) frame.contentWindow.scrollTo(0, position);
                         document.querySelectorAll("pre code").forEach(code => window.hljs?.highlightBlock(code));
                         document.addEventListener("click", function (event) {
                             const link = event.target.closest("a");
@@ -477,7 +486,7 @@
                     clearTimeout(timeout);
                 }
             }, 300);
-            return "Загружаю предпросмотр…";
+            return previous && !previous.failed ? null : "Загружаю предпросмотр…";
         }
 
         // EasyMDE defaults and the basic toolbar follow the Club's markdown-editor.js / App.js.
@@ -491,7 +500,7 @@
             tabSize: 4,
             previewRender: previewRender,
             lineWrapping: true,
-            autofocus: true,
+            autofocus: false,
             blockStyles: {
                 bold: "**",
                 italic: "_"
@@ -654,10 +663,16 @@
                 submission = event;
             }
         });
+        function refreshPreview() {
+            for (const pane of form.querySelectorAll(".editor-preview-active, .editor-preview-active-side")) {
+                previewRender(editor.value(), pane);
+            }
+        }
+        const propertiesChanged = window.initializePostProperties?.(form, editor, csrfToken, refreshPreview);
         function hasUnsavedChanges() {
             return uploads || form.dataset.unsaved || editor.value() !== textarea.defaultValue ||
-                Array.from(form.querySelectorAll('input[type="text"], input[type="url"]'))
-                    .some(input => input.value !== input.defaultValue);
+                (propertiesChanged ? propertiesChanged() : Array.from(form.querySelectorAll('input[type="text"], input[type="url"]'))
+                    .some(input => input.value !== input.defaultValue));
         }
 
         window.addEventListener("pageshow", () => { submission = null; });
@@ -678,7 +693,6 @@
 
         attachCopyButton(editor);
         attachSaveShortcut(form);
-        attachImagePreview();
 
         setTimeout(function () {
             editor.codemirror.refresh();

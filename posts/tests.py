@@ -9,7 +9,7 @@ from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.paginator import Paginator
 from django.db.models import Model
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware, get_token
 from django.template import Context
 from django.template.loader import render_to_string
@@ -330,6 +330,51 @@ class EditorTests(SimpleTestCase):
         self.assertEqual(self.preview("x" * 100001, mode="galleries").status_code, 400)
         self.post.is_raw_html = True
         self.assertEqual(json.loads(self.preview(text, mode="galleries").content), {"galleries": []})
+
+    def test_properties_are_private_and_use_the_working_address(self):
+        with patch("posts.views.get_object_or_404", return_value=self.post):
+            response = self.dispatch(self.request("get", self.edit_url))
+        doc = BeautifulSoup(response.content, "html.parser")
+        self.assertIsNotNone(doc.select_one("form.post-editor-page #post-editor"))
+        for name in ("slug", "type", "author", "og_description", "is_visible", "is_visible_on_home_page"):
+            self.assertIsNotNone(doc.select_one(f'#properties [name="{name}"]'))
+        for name in ("announce_text", "og_title", "og_image", "view_count", "published_at", "updated_at", "html_cache"):
+            self.assertIsNone(doc.select_one(f'[name="{name}"]'))
+        self.assertEqual(len(doc.select("#properties [data-tone]")), 5)
+        self.assertNotContains(response, "Если нет заголовка или обложки")
+        self.assertContains(response, "post-properties.js")
+        self.assertIsNotNone(finders.find("js/post-properties.js"))
+
+    def test_preview_renders_reader_headline_and_both_quotes_from_unsaved_values(self):
+        before = self.post.__dict__.copy()
+        source = "[[[\n> **А чем я хуже?**\n\n% Текст\n%\n% Под чертой\n]]]"
+        html = json.loads(self.preview(
+            source, title="Кофе", subtitle="Обжарка", image="https://example.test/coffee.jpg"
+        ).content)["html"]
+        doc = BeautifulSoup(html, "html.parser")
+        self.assertEqual(doc.select_one(".headline .the-title").get_text(strip=True), "Кофе")
+        self.assertEqual(doc.select_one(".the-subtitle").get_text(strip=True), "Обжарка")
+        self.assertEqual(doc.select_one(".the-cover")["src"], "https://example.test/coffee.jpg")
+        self.assertIsNone(doc.select_one(".headline a[href$='/edit/']"))
+        self.assertIsNone(doc.select_one("script"))
+        body = doc.select_one(".post-container > .post.e-content")
+        self.assertEqual(body.select_one("blockquote strong").text, "А чем я хуже?")
+        self.assertEqual([p.text for p in body.select(".block-cite p")], ["Текст", "Под чертой"])
+        self.assertEqual(self.post.__dict__, before)
+
+    def test_cover_candidates_are_from_draft_and_social_preview_is_read_only(self):
+        source = "![раз](https://img.test/1.jpg)\n\n![два](https://img.test/1.jpg)"
+        before = self.post.__dict__.copy()
+        with patch.object(Post, "save") as save, patch("posts.editor.requests.get") as fetch:
+            covers = self.preview(source, mode="covers")
+            self.assertEqual(json.loads(covers.content)["photos"], ["https://img.test/1.jpg"])
+            with patch("posts.editor.social_preview_response", return_value=JsonResponse({})) as render:
+                self.preview("Черновик", mode="social", title="Заголовок", author="Автор")
+            draft = render.call_args.args[1]
+            self.assertEqual((draft.title, draft.author), ("Заголовок", "Автор"))
+            self.assertEqual(self.post.__dict__, before)
+            save.assert_not_called()
+            fetch.assert_not_called()
 
     def test_preview_uses_blog_plugins_without_mutating_post(self):
         text = "# Heading\n\n[[[.wide\n**Bold**\n]]]\n\n{{{\n![](https://example.test/a.png)\n}}}\n\n[? secret ?]\n\n% citation\n\n<div>raw html</div>"
