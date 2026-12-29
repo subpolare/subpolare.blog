@@ -52,6 +52,62 @@
     background: var(--bg-color);
 }
 
+html[theme="dark"] .post-editor-page {
+    color-scheme: dark;
+    --editor-border: #48484b;
+    --editor-accent: #94caff;
+    --editor-selection: #324d6b;
+}
+
+html[theme="dark"] .post-editor-page :is(input[type="text"], input[type="url"], #post-editor) {
+    background-color: #242424;
+    border-color: var(--editor-border);
+    color: var(--text-color);
+    caret-color: var(--brighter-text-color);
+}
+
+html[theme="dark"] .post-editor-page :is(input[type="text"], input[type="url"], #post-editor):focus {
+    border-color: var(--editor-accent);
+}
+
+html[theme="dark"] .post-editor-shell :is(.CodeMirror, .editor-toolbar, .editor-preview, .editor-preview-side) {
+    background-color: var(--block-bg-color);
+    color: var(--text-color);
+    border-color: var(--editor-border);
+}
+
+html[theme="dark"] .post-editor-shell .editor-toolbar.fullscreen::before,
+html[theme="dark"] .post-editor-shell .editor-toolbar.fullscreen::after {
+    background: none;
+}
+
+html[theme="dark"] .post-editor-shell .editor-toolbar i.separator {
+    border-color: var(--editor-border);
+}
+
+html[theme="dark"] .post-editor-shell .editor-toolbar button:is(.active, :hover, :focus-visible) {
+    background: #303033;
+    border-color: var(--editor-border);
+}
+
+html[theme="dark"] .post-editor-shell .CodeMirror-cursor {
+    border-left-color: var(--brighter-text-color);
+}
+
+html[theme="dark"] .post-editor-shell .CodeMirror-selected,
+html[theme="dark"] .post-editor-page :is(input, textarea)::selection {
+    background-color: var(--editor-selection);
+}
+
+html[theme="dark"] .post-editor-shell :is(.cm-formatting, .cm-quote, .cm-comment, .cm-tag, .cm-attribute),
+html[theme="dark"] .post-editor-gallery figcaption {
+    color: var(--quote-text-color);
+}
+
+html[theme="dark"] .post-editor-shell :is(.cm-link, .cm-url, .cm-string) {
+    color: var(--editor-accent);
+}
+
 .post-editor-shell .editor-preview,
 .post-editor-shell .editor-preview-side {
     font-family: var(--serif-font);

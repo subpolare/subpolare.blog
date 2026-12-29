@@ -62,6 +62,17 @@ const png = {name: 'test.png', type: 'image/png', size: 12};
 function articleEditor(text = '', selection = '', dataset = {}) {
     let toolbar, keys, attachments;
     const listeners = {};
+    const previews = [];
+    const root = {theme: 'light', getAttribute(name) { return this[name]; }};
+    class MutationObserver {
+        constructor(callback) { this.callback = callback; }
+        observe(node, options) {
+            assert.equal(node, root);
+            assert.deepEqual([...options.attributeFilter], ['theme']);
+            listeners.theme = this.callback;
+        }
+        disconnect() { delete listeners.theme; }
+    }
     const field = {value: 'Title', defaultValue: 'Title'};
     const cm = {
         text, selection, cursor: {line: 0, ch: text.length},
@@ -96,8 +107,10 @@ function articleEditor(text = '', selection = '', dataset = {}) {
     }
     const listen = (name, callback) => { listeners[name] = callback; };
     const window = {EasyMDE, addEventListener: listen};
-    const form = {dataset, isConnected: true, querySelector: () => ({}), querySelectorAll: () => [field], addEventListener: listen};
+    const form = {dataset, isConnected: true, querySelector: () => ({}), addEventListener: listen,
+        querySelectorAll: selector => selector === '.post-editor-preview-frame' ? previews : [field]};
     const document = {
+        documentElement: root,
         addEventListener(name, init) {
             if (name === 'DOMContentLoaded') init();
             else listen(name, init);
@@ -110,10 +123,24 @@ function articleEditor(text = '', selection = '', dataset = {}) {
     };
     const inlineAttachment = {editors: {codemirror4: {attach(cm, options) { attachments = options; }}}};
     runInNewContext(readFileSync(join(__dirname, '../static/js/post-editor.js'), 'utf8'),
-        {document, window, EasyMDE, inlineAttachment, setTimeout() {}, clearTimeout() {}});
-    return {cm, keys, window, attachments, field, listeners,
+        {document, window, EasyMDE, inlineAttachment, MutationObserver, setTimeout() {}, clearTimeout() {}});
+    return {cm, keys, window, attachments, field, listeners, previews, root, form,
         click(name) { toolbar.find(b => b.name === name).action({codemirror: cm}); }};
 }
+
+test('open previews follow the blog theme until HTMX removes the editor', () => {
+    const {root, previews, listeners, form} = articleEditor();
+    const panes = [0, 1].map(() => ({setAttribute(name, value) { this[name] = value; }}));
+    previews.push(...panes.map(documentElement => ({contentDocument: {documentElement}})), {contentDocument: null});
+    listeners['htmx:beforeCleanupElement']({target: previews[0]});
+    for (const theme of ['dark', 'light']) {
+        root.theme = theme;
+        listeners.theme();
+        assert.deepEqual(panes.map(pane => pane.theme), [theme, theme]);
+    }
+    listeners['htmx:beforeCleanupElement']({target: form});
+    assert.equal(listeners.theme, undefined);
+});
 
 test('one multi-file action reserves a gallery in order, ignoring rejected files', () => {
     const calls = [];
