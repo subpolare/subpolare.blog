@@ -410,6 +410,21 @@
         let submission;
         const unfinishedUpload = /!\[(?:Загружаю файл|Ошибка загрузки файла)\.\.\. \d+\]\(\)/;
 
+        // The sandboxed previews have their own documents. Keep both in sync without
+        // rerendering a draft or resetting the reader's scroll position.
+        function syncPreviewTheme(frame) {
+            const theme = document.documentElement.getAttribute("theme") || "light";
+            frame.contentDocument?.documentElement?.setAttribute("theme", theme);
+        }
+
+        const themeObserver = new MutationObserver(() => {
+            form.querySelectorAll(".post-editor-preview-frame").forEach(syncPreviewTheme);
+        });
+        themeObserver.observe(document.documentElement, {attributeFilter: ["theme"]});
+        form.addEventListener("htmx:beforeCleanupElement", event => {
+            if (event.target === form) themeObserver.disconnect();
+        });
+
         // Each EasyMDE preview pane owns its request: stale responses cannot replace new text.
         const previews = new WeakMap();
         function previewRender(text, pane) {
@@ -443,7 +458,7 @@
                     frame.addEventListener("load", function () {
                         const document = frame.contentDocument;
                         if (!document) return;
-                        document.documentElement.setAttribute("theme", window.document.documentElement.getAttribute("theme") || "light");
+                        syncPreviewTheme(frame);
                         initializeSpoilers(document);
                         document.querySelectorAll("pre code").forEach(code => window.hljs?.highlightBlock(code));
                         document.addEventListener("click", function (event) {
