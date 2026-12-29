@@ -1,0 +1,70 @@
+name: RU tunnel image
+on:
+  pull_request:
+    branches: [main]
+    paths: ['ops/tunnel/**', '.github/workflows/ru-tunnel.yml', 'docker-compose.mirror.yml']
+  push:
+    branches: [main]
+    paths: ['ops/tunnel/**', '.github/workflows/ru-tunnel.yml', 'docker-compose.mirror.yml']
+permissions:
+  contents: read
+
+jobs:
+  test-tunnel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      image_id: ${{ steps.save.outputs.image_id }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Build SSH client with an empty build context
+        run: |
+          docker build --pull --platform linux/amd64 --provenance=false -t ru-tunnel-ci \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.title=ru_tunnel" - < ops/tunnel/Dockerfile
+      - name: Check both forwards and host key verification on an internal network
+        run: bash ops/tunnel/test.sh
+      - name: Save tested client
+        id: save
+        if: github.event_name == 'push'
+        run: |
+          echo "image_id=$(docker image inspect --format '{{.Id}}' ru-tunnel-ci)" >> "$GITHUB_OUTPUT"
+          docker save ru-tunnel-ci | gzip -1 > "$RUNNER_TEMP/ru-tunnel.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'push'
+        with:
+          name: ru-tunnel-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ru-tunnel.tar.gz
+          retention-days: 1
+
+  publish-tunnel:
+    needs: test-tunnel
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ru-tunnel-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
+      - name: Verify identical image and publish a separate tunnel tag
+        env:
+          EXPECTED_ID: ${{ needs.test-tunnel.outputs.image_id }}
+          TOKEN: ${{ github.token }}
+        run: |
+          docker load -i "$RUNNER_TEMP/ru-tunnel.tar.gz"
+          test "$(docker image inspect --format '{{.Id}}' ru-tunnel-ci)" = "$EXPECTED_ID"
+          repo="ghcr.io/$GITHUB_REPOSITORY"
+          tag="$repo:ru-tunnel-$GITHUB_SHA"
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag ru-tunnel-ci "$tag"
+          docker push "$tag"
+          ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tag" |
+            grep -F "$repo@sha256:")
+          [[ "$ref" == "$repo@"* && ${ref#*@} =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$ref" | tee -a "$GITHUB_STEP_SUMMARY"
