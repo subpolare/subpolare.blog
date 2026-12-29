@@ -58,6 +58,62 @@ class PostPersistenceTests(TestCase):
             self.client.get(self.post.get_absolute_url()), "<strong>fresh</strong>"
         )
 
+    def test_properties_do_not_rewrite_markdown_or_hidden_fields(self):
+        posts = Post.objects.filter(pk=self.post.pk)
+        posts.update(text="First\n\nSecond\n", html_cache="<p>Cached</p>", author="Автор",
+                     og_title="Резерв", announce_text="Лид", is_visible_on_home_page=True)
+        before = posts.values().get()
+        data = {
+            "csrfmiddlewaretoken": self.csrf, "title": self.post.title, "text": "First\r\n\r\nSecond\r\n",
+            "type": "blog", "slug": self.post.slug, "author": "Автор", "is_visible": "on",
+            "is_visible_on_home_page": "on", "social_title_color": "fog",
+        }
+        self.assertEqual(self.client.post(self.edit_url, data).status_code, 302)
+        self.assertEqual(posts.values().get(), before)
+        changes = {
+            "social_title_color": "#aabbcc", "og_description": "Новая подпись",
+            "is_visible_on_home_page": "", "announce_text": "Не трогать", "view_count": 77,
+        }
+        self.assertEqual(self.client.post(self.edit_url, {**data, **changes}).status_code, 302)
+        saved = posts.values().get()
+        self.assertEqual(saved, {
+            **before, "social_title_color": "#AABBCC", "og_description": "Новая подпись",
+            "is_visible_on_home_page": False, "updated_at": saved["updated_at"],
+        })
+
+    def test_changed_address_updates_redirect_and_unpublishing_stays_in_editor(self):
+        data = {
+            "csrfmiddlewaretoken": self.csrf, "title": self.post.title, "text": "Source",
+            "type": "world", "slug": "quiet-place", "author": "Автор", "is_visible": "on",
+            "is_visible_on_home_page": "on", "social_title_color": "moss",
+        }
+        response = self.client.post(self.edit_url, data)
+        self.assertEqual(response["Location"], "/world/quiet-place/")
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.author, "Автор")
+        self.assertEqual(self.post.social_title_color, "moss")
+        self.assertTrue(self.post.is_visible_on_home_page)
+        url = response["Location"] + "edit/"
+        response = self.client.post(url, {**data, "is_visible": ""})
+        self.assertEqual(response["Location"], url)
+        self.assertEqual(Client().get("/world/quiet-place/").status_code, 404)
+
+    def test_invalid_properties_keep_original_route_and_database_row(self):
+        Post.objects.create(type="blog", slug="taken", title="Second", lang="ru", created_at=timezone.now())
+        data = {
+            "csrfmiddlewaretoken": self.csrf, "title": "Changed", "text": "Changed",
+            "type": "world", "slug": "new-path", "social_title_color": "fog",
+        }
+        posts = Post.objects.filter(pk=self.post.pk)
+        before = posts.values().get()
+        for invalid in ({"slug": "taken"}, {"slug": "a/b"}, {"type": "private"}, {"social_title_color": "#zzzzzz"}):
+            with self.subTest(invalid=invalid):
+                response = self.client.post(self.edit_url, {**data, **invalid})
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, self.edit_url + "preview/")
+                self.assertContains(response, 'data-unsaved="1"')
+                self.assertEqual(posts.values().get(), before)
+
     def test_live_gallery_preview_is_read_only_until_explicit_save(self):
         preview = reverse("preview_post", args=[self.post.type, self.post.slug])
         photos = [f"![Фото {i}](https://img.test/{i}.webp)" for i in range(5)]

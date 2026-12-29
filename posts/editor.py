@@ -1,4 +1,5 @@
 """Admin-only Markdown preview and the Club's Pepic upload contract."""
+from copy import copy
 from functools import wraps
 from urllib.parse import urlsplit
 
@@ -14,11 +15,15 @@ from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_POST
 from django.views.decorators.cache import never_cache
 
-from common.images import image_dimensions
+from common.images import image_dimensions, prepare_article_images
+from common.markdown.headings import semantic_headings
 from common.markdown.markdown import article_markdown, markdown_text
 from common.markdown.plugins.media_block import layout_article_media, parse_media_block, photos_only
 from common.markdown.plugins.utils import parse_classes
 from posts.models import Post
+from posts.reading_time import calculate_reading_time
+from posts.social_preview import social_preview_response
+from subpolare.posts import POST_TYPES
 from posts.templatetags.posts import render_post_blocks
 
 IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"}
@@ -90,12 +95,29 @@ def preview_post(request, post_type, post_slug):
     if request.POST.get("mode") == "galleries":
         return JsonResponse({"galleries": [] if post.is_raw_html else gallery_previews(text)})
     # Never call show_post: it writes html_cache, timestamps and view counts.
-    html = text if post.is_raw_html else markdown_text(text)
+    draft = copy(post)
+    for field in ("title", "subtitle", "image", "author"):
+        if field in request.POST:
+            setattr(draft, field, request.POST[field].strip()[:Post._meta.get_field(field).max_length])
+    if request.POST.get("type") in POST_TYPES:
+        draft.type = request.POST["type"]
+    if request.POST.get("mode") == "social":
+        draft.reading_time = calculate_reading_time(text, draft.is_raw_html)
+        return social_preview_response(request, draft)
+
+    # Same body as the public show_post tag, without populating the persistent cache.
+    html = prepare_article_images(text) if draft.is_raw_html else semantic_headings(markdown_text(text))
+    if request.POST.get("mode") == "covers":
+        photos = BeautifulSoup(html, "html.parser").select("img[src]")
+        return JsonResponse({"photos": list(dict.fromkeys(img["src"] for img in photos))})
+    draft.reading_time = calculate_reading_time(html, is_raw_html=True)
     html = render_post_blocks(Context({
-        "post": post, "clickers": {}, "user_votes": set(),
+        "post": draft, "clickers": {}, "user_votes": set(),
     }), html)
     document = render_to_string("posts/editor-preview.html", {
-        "html": html, "post": post,
+        "html": html, "post": draft,
+        # Headline partials should show the reader's view, including on an admin session.
+        "request": {"scheme": request.scheme, "get_host": request.get_host()},
     }, request=request)
     return JsonResponse({"html": document})
 

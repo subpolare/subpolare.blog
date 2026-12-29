@@ -4,7 +4,22 @@
 <meta name="referrer" content="no-referrer">
 {% include "common/styles.html" %}
 {% if post.css %}<style>{{ post.css|safe }}</style>{% endif %}
-<style>html { background: var(--bg-color); } .post { padding: 16px; box-sizing: border-box; } .clicker { pointer-events: none; }</style>
+<style>.clicker { pointer-events: none; }</style>
 </head><body class="{{ post.data.body_class }}" style="background-color: {{ post.data.background_color }}; color: {{ post.data.color }};">
-<div class="post e-content">{{ html|safe }}</div>
+<section class="content h-entry">
+    {% if post.type == "notes" %}
+        <div class="container container-width-full">
+            {% include "posts/full/headlines/headline-simple.html" %}
+        </div>
+    {% else %}
+        <div class="container container-width-full headline-container">
+            {% include "posts/full/headlines/headline-cover.html" %}
+        </div>
+    {% endif %}
+    <div class="container container-width-full post-container h-entry">
+        <div class="post e-content">
+            {{ html|safe }}
+        </div>
+    </div>
+</section>
 </body></html>

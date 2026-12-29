@@ -1,169 +1,324 @@
-.post-editor-page {
-    max-width: 1200px;
+/* Loaded only by posts/edit.html. Reader styles live in the preview iframe. */
+body.editor-workspace {
+    --paper: #f6f6f5;
+    --surface: #fff;
+    --bar: #f9f9f9;
+    --field: #fafafa;
+    --ink: #171718;
+    --copy: #303033;
+    --muted: #646469;
+    --format: #434346;
+    --line: #d5d5d7;
+    --rule: #e4e4e5;
+    --highlight: #246193;
+    --focus: #4078a4;
+    --selection: #c5e0ff;
+    --toggle: #336ca0;
+    --top: 68px;
+    --rail: 72px;
+    --bottom: 72px;
+    color-scheme: light;
+    color: var(--ink);
+    background: var(--paper);
+    font: 16px/1.45 Ubuntu, sans-serif;
+    min-height: 100vh;
+    margin: 0;
+    -webkit-font-smoothing: antialiased;
 }
 
-.post-editor-page .form-row-row {
-    align-items: flex-start;
-}
-
-.post-editor-page input[type="text"],
-.post-editor-page input[type="url"] {
-    width: 100%;
-}
-
-.post-editor-shell {
-    display: block;
-}
-
-.post-editor-shell .EasyMDEContainer {
-    width: 100%;
-    font-family: 'Ubuntu', Helvetica, Verdana, sans-serif;
-}
-
-.post-editor-shell .EasyMDEContainer .CodeMirror {
-    min-height: 65vh;
-    border-radius: 20px;
-    border: 1px solid rgba(128, 128, 128, 0.25);
-    padding: 10px;
-    font-size: 18px;
-    line-height: 1.55;
-    font-family: 'Ubuntu', Helvetica, Verdana, sans-serif;
-}
-
-.post-editor-shell .EasyMDEContainer .CodeMirror-scroll {
-    min-height: 65vh;
-}
-
-.post-editor-shell .editor-toolbar {
-    border-radius: 20px 20px 0 0;
-    border: 1px solid rgba(128, 128, 128, 0.25);
-    border-bottom: none;
-    opacity: 1;
-    background: var(--block-bg-color);
-}
-
-.post-editor-shell .editor-toolbar button {
-    cursor: pointer;
-    color: var(--text-color) !important;
-}
-
-.post-editor-shell .editor-toolbar button.active,
-.post-editor-shell .editor-toolbar button:hover {
-    background: var(--bg-color);
-}
-
-html[theme="dark"] .post-editor-page {
+html[theme="dark"] .editor-workspace {
+    --paper: #191918;
+    --surface: #212120;
+    --bar: #292928;
+    --field: #292928;
+    --ink: #f3f1ee;
+    --copy: #e7e5df;
+    --muted: #aeada5;
+    --format: #e9e7e3;
+    --line: #43433f;
+    --rule: #343432;
+    --highlight: #bfd3e6;
+    --focus: #829fc1;
+    --selection: #324b67;
+    --toggle: #c7c49e;
     color-scheme: dark;
-    --editor-border: #48484b;
-    --editor-accent: #94caff;
-    --editor-selection: #324d6b;
 }
 
-html[theme="dark"] .post-editor-page :is(input[type="text"], input[type="url"], #post-editor) {
-    background-color: #242424;
-    border-color: var(--editor-border);
-    color: var(--text-color);
-    caret-color: var(--brighter-text-color);
-}
-
-html[theme="dark"] .post-editor-page :is(input[type="text"], input[type="url"], #post-editor):focus {
-    border-color: var(--editor-accent);
-}
-
-html[theme="dark"] .post-editor-shell :is(.CodeMirror, .editor-toolbar, .editor-preview, .editor-preview-side) {
-    background-color: var(--block-bg-color);
-    color: var(--text-color);
-    border-color: var(--editor-border);
-}
-
-html[theme="dark"] .post-editor-shell .editor-toolbar.fullscreen::before,
-html[theme="dark"] .post-editor-shell .editor-toolbar.fullscreen::after {
+html:has(.editor-workspace) { background: var(--bg-color); scroll-padding-top: 160px; }
+html:has(.editor-workspace dialog[open]) { overflow: hidden; }
+.post-editor-page { margin: 0; padding-bottom: calc(var(--bottom) + 60px + env(safe-area-inset-bottom)); }
+.post-editor-page :is(header, footer, main, dialog, button, .editor-heading, .headings, .stack, .field, .path, .modal-title, .modal-bottom, .editor-toolbar, .editor-preview, .editor-preview-side, header > div, footer > div) { box-sizing: border-box; }
+.post-editor-page [hidden] { display: none !important; }
+.post-editor-page :is(button, input, select, textarea) { font: inherit; color: inherit; }
+.post-editor-page button {
     background: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 8px;
+    gap: 8px;
+    padding: 0;
+    line-height: 1.2;
+    white-space: nowrap;
 }
-
-html[theme="dark"] .post-editor-shell .editor-toolbar i.separator {
-    border-color: var(--editor-border);
+.post-editor-page button:disabled { opacity: .6; cursor: wait; }
+.post-editor-page button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.post-editor-page [data-icon] { display: inline-flex; align-items: center; justify-content: center; }
+.post-editor-page svg { display: block; flex-shrink: 0; }
+.post-editor-page button.primary {
+    padding: 0 25px;
+    font: 500 16px Ubuntu, sans-serif;
+    height: 44px;
+    background: #f03c35;
+    border-radius: 11px;
+    color: #fff;
 }
+.post-editor-page button.primary:hover { background: #db332e; }
+.post-editor-page .trigger { padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; height: 38px; font-size: 14px; color: var(--copy); }
+.post-editor-page :is(.trigger, .theme-switcher, [data-close]:not(.primary), #copy-address):hover { background-color: var(--rule); }
 
-html[theme="dark"] .post-editor-shell .editor-toolbar button:is(.active, :hover, :focus-visible) {
-    background: #303033;
-    border-color: var(--editor-border);
+.editor-top { position: sticky; top: 0; z-index: 12; background: var(--paper); }
+.editor-top > div, .post-editor-actions > div {
+    display: flex;
+    align-items: center;
+    margin: auto;
+    gap: 16px;
 }
-
-html[theme="dark"] .post-editor-shell .CodeMirror-cursor {
-    border-left-color: var(--brighter-text-color);
+.editor-top > div { max-width: 1460px; padding: 0 clamp(22px, 3.8vw, 72px); height: var(--top); }
+.editor-top .identity {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin-right: auto;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -.88px;
+    color: var(--ink);
+    text-decoration: none;
+    border: 0;
 }
+.editor-top .identity img { border-radius: 50%; }
+.editor-top .theme-switcher { width: 36px; height: 36px; color: var(--muted); }
+.editor-top .theme-switcher[aria-pressed=true] [data-icon=moon],
+.editor-top .theme-switcher[aria-pressed=false] [data-icon=sun] { display: none; }
 
-html[theme="dark"] .post-editor-shell .CodeMirror-selected,
-html[theme="dark"] .post-editor-page :is(input, textarea)::selection {
-    background-color: var(--editor-selection);
+.post-editor-page main { margin: 12px auto 0; max-width: 994px; padding: 0 24px; }
+.editor-heading {
+    display: flex;
+    align-items: flex-end;
+    position: relative;
+    min-height: 235px;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 21px;
+    padding: 33px 41px;
+    background: #312a25;
 }
-
-html[theme="dark"] .post-editor-shell :is(.cm-formatting, .cm-quote, .cm-comment, .cm-tag, .cm-attribute),
-html[theme="dark"] .post-editor-gallery figcaption {
-    color: var(--quote-text-color);
-}
-
-html[theme="dark"] .post-editor-shell :is(.cm-link, .cm-url, .cm-string) {
-    color: var(--editor-accent);
-}
-
-.post-editor-shell .editor-preview,
-.post-editor-shell .editor-preview-side {
-    font-family: var(--serif-font);
-    font-size: 125%;
-    line-height: 1.67;
-}
-
-.post-editor-preview-frame {
-    display: block;
+.editor-heading .editor-hero, .editor-heading::after {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
     width: 100%;
     height: 100%;
-    min-height: 65vh;
-    border: 0;
-    background: var(--bg-color);
-}
-
-#post-editor-status:empty {
-    display: none;
-}
-
-#post-editor-status {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    font-size: 0.85em;
-    overflow-wrap: anywhere;
-}
-
-.post-editor-shell .editor-preview img,
-.post-editor-shell .editor-preview-side img,
-.post-editor-shell .CodeMirror img {
-    max-width: 100%;
-    border-radius: 20px;
-}
-
-.post-editor-dragover {
-    outline: 3px dashed rgba(128, 128, 128, 0.5);
-    outline-offset: 4px;
-}
-
-.post-editor-image-field {
-    width: 100%;
-}
-
-.post-editor-image-preview {
-    margin-top: 12px;
-    max-width: 420px;
-}
-
-.post-editor-image-preview img {
-    display: block;
-    width: 100%;
-    max-height: 260px;
     object-fit: cover;
-    border-radius: 20px;
+    object-position: 55% 52%;
 }
+.editor-heading::after {
+    content: "";
+    z-index: -1;
+    background: linear-gradient(0deg,#100b06b3,transparent),linear-gradient(90deg,#1d140ec4,#20140c57 68%,#1d130900);
+}
+.editor-heading .headings { width: calc(100% - 98px); }
+.editor-heading textarea {
+    display: block;
+    box-sizing: border-box;
+    background: transparent;
+    border: none;
+    outline: none;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    resize: none;
+    overflow: hidden;
+    cursor: text;
+    color: #fff;
+    caret-color: white;
+    font: 700 57px/1.12 Ubuntu, sans-serif;
+    letter-spacing: -.044em;
+}
+.editor-heading textarea::placeholder { color: #fffc; }
+.editor-heading #id_subtitle { font: 400 21px/1.36 Ubuntu, sans-serif; letter-spacing: -.01em; color: #ffffffdc; margin-top: 6px; }
+.post-editor-page .change-cover {
+    position: absolute;
+    bottom: 20px;
+    right: 20px;
+    padding: 8px 11px;
+    font: 400 13px/1.2 Ubuntu, sans-serif;
+    background: #171617bd;
+    color: white;
+    border: 1px solid #ffffff36;
+    backdrop-filter: blur(14px);
+}
+.change-cover svg, #copy-address svg, .editor-state svg { width: 16px; height: 16px; }
+.post-editor-page .change-cover:hover { background: #171617ee; }
+
+.post-editor-shell { margin: 24px auto 0; }
+.post-editor-shell .editor-toolbar {
+    position: sticky;
+    top: calc(var(--top) + 9px);
+    z-index: 11;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 7px 10px;
+    margin: 0 auto;
+    width: fit-content;
+    max-width: 100%;
+    min-height: 0;
+    border: 1px solid var(--line);
+    background: var(--bar);
+    border-radius: 16px;
+    opacity: 1;
+}
+.post-editor-shell .editor-toolbar::before, .post-editor-shell .editor-toolbar::after { display: none; }
+/* Allow the text to pass under the sticky toolbar without showing through at the sides. */
+.post-editor-shell .editor-toolbar:not(.fullscreen)::before,
+.post-editor-shell .editor-toolbar:not(.fullscreen)::after {
+    content: "";
+    display: block;
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+}
+.post-editor-shell .editor-toolbar:not(.fullscreen)::before {
+    width: min(100vw, 940px);
+    inset: -10px auto -16px 50%;
+    transform: translateX(-50%);
+    background: linear-gradient(var(--paper) calc(100% - 13px), transparent);
+}
+.post-editor-shell .editor-toolbar:not(.fullscreen)::after {
+    inset: -1px;
+    background: var(--bar);
+    border-radius: inherit;
+    border: 1px solid var(--line);
+    box-shadow: 0 4px 14px #0001;
+}
+.post-editor-shell .editor-toolbar button {
+    width: 35px;
+    height: 35px;
+    border: 0;
+    border-radius: 8px;
+    display: inline-flex;
+    color: var(--format) !important;
+}
+.post-editor-shell .editor-toolbar button[data-tool]::before { display: none; }
+.post-editor-shell .editor-toolbar button:is(.active, :hover, :focus-visible) { background: var(--line); border: 0; }
+.post-editor-shell .editor-toolbar i.separator {
+    height: 20px;
+    width: 1px;
+    border: 0;
+    background: var(--line);
+    margin: 0 8px;
+    color: transparent;
+    overflow: hidden;
+}
+.post-editor-shell .EasyMDEContainer .CodeMirror {
+    min-height: 65vh;
+    padding: 24px 12px;
+    width: 100%;
+    max-width: 850px;
+    margin: auto;
+    border: 0;
+    border-radius: 0;
+    background: var(--paper);
+    box-sizing: border-box;
+    font: 19px/1.65 Ubuntu, sans-serif;
+    color: var(--copy);
+}
+.post-editor-shell .CodeMirror pre.CodeMirror-line,
+.post-editor-shell .CodeMirror pre.CodeMirror-line-like,
+.post-editor-shell .CodeMirror-lines { padding: 0; }
+.post-editor-shell .CodeMirror-cursor { border-left-color: var(--ink); }
+.post-editor-shell .CodeMirror-selected, .post-editor-page :is(input,textarea)::selection { background-color: var(--selection) !important; }
+.post-editor-shell .CodeMirror :is(.cm-link, .cm-url, .cm-string) {
+    color: var(--highlight);
+    text-decoration-color: color-mix(in srgb, var(--highlight) 54%, transparent);
+    text-underline-offset: 3px;
+}
+.post-editor-shell .CodeMirror :is(.cm-quote, .cm-comment, .cm-tag, .cm-attribute, .cm-formatting),
+.post-editor-gallery figcaption { color: var(--muted); }
+.post-editor-shell .CodeMirror .cm-header { color: var(--ink); }
+.post-editor-shell .CodeMirror .cm-comment { background: var(--bar); }
+.post-editor-shell .CodeMirror img { max-width: 100%; border-radius: 20px; }
+
+.post-editor-page:has(.CodeMirror-fullscreen, .editor-preview-active) .editor-top { visibility: hidden; }
+.post-editor-page:has(.CodeMirror-fullscreen, .editor-preview-active) .editor-toolbar {
+    position: fixed;
+    top: 10px;
+    left: 0;
+    right: 0;
+    z-index: 14;
+    width: fit-content;
+    height: auto;
+    background: var(--bar);
+}
+.post-editor-shell .EasyMDEContainer .CodeMirror-fullscreen,
+.post-editor-shell .editor-preview-active-side, .post-editor-shell .editor-preview-active {
+    position: fixed !important;
+    top: var(--rail);
+    bottom: var(--editor-actions-height, var(--bottom));
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    background: var(--paper);
+    z-index: 10;
+}
+.post-editor-shell .EasyMDEContainer .CodeMirror-fullscreen:not(.CodeMirror-sided) {
+    padding: 20px max(20px, (100% - 850px) / 2);
+}
+.post-editor-shell .EasyMDEContainer .CodeMirror-sided { padding: 20px 2vw; border-right: 1px solid var(--line) !important; }
+/* EasyMDE clips the normal editor to the writing column. The article needs the full viewport. */
+.post-editor-shell .CodeMirror:has(.editor-preview-active) { clip-path: none !important; }
+.post-editor-shell .editor-preview-active { inset-inline: 0; z-index: 11; }
+.post-editor-page:has(.editor-preview-active, .CodeMirror-fullscreen) .post-editor-actions {
+    background: var(--paper);
+    padding-top: 0;
+}
+.post-editor-page:has(.CodeMirror-fullscreen, .editor-preview-active)::before {
+    content: "";
+    position: fixed;
+    z-index: 10;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: var(--rail);
+    background: var(--paper);
+}
+.post-editor-preview-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--paper); }
+html:has(.post-editor-shell .editor-preview-active) { overflow: hidden; }
+
+.post-editor-actions {
+    position: fixed;
+    z-index: 13;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 16px 0 env(safe-area-inset-bottom);
+    background: linear-gradient(transparent, var(--paper) 18%);
+    color: var(--muted);
+    font-size: 14px;
+}
+.post-editor-actions > div { max-width: 994px; padding: 0 25px; height: var(--bottom); border-top: 1px solid var(--rule); }
+.post-editor-actions kbd { font: inherit; margin-left: auto; white-space: nowrap; }
+.post-editor-actions .editor-state { display: inline-flex; gap: 9px; align-items: center; }
+.post-editor-actions:has(#post-editor-status:not(:empty)) :is(.editor-state, kbd) { display: none; }
+#post-editor-status:not(:empty) { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+#post-editor-status:empty { display: none; }
 
 .post-editor-shell .post-gallery-source span[data-img-src]::after {
     display: none;
@@ -202,41 +357,203 @@ html[theme="dark"] .post-editor-shell :is(.cm-link, .cm-url, .cm-string) {
     border-radius: 0;
 }
 
-.post-editor-page .post-editor-actions {
-    position: sticky;
-    z-index: 10;
-    bottom: 0;
-    flex-direction: row;
+
+/* Article properties, cover chooser and the enlarged link card. */
+.post-editor-page dialog {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    padding: 0;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100dvh - 48px);
+    border-radius: 22px;
+    box-shadow: 0 28px 100px #0005;
+    overscroll-behavior: contain;
+}
+.post-editor-page dialog::backdrop { background: #09090896; backdrop-filter: blur(7px); }
+#properties { width: 1010px; }
+#cover { width: 550px; }
+#zoom { width: min(710px,82vh); }
+.modal-title, .modal-bottom, .cover-actions {
+    display: flex;
     align-items: center;
-    justify-content: flex-end;
-    padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+    justify-content: space-between;
+    gap: 12px;
+}
+.modal-title, .modal-bottom { padding: 19px 30px; background: var(--surface); z-index: 3; position: sticky; }
+.modal-title { top: 0; border-bottom: 1px solid var(--rule); font-size: 22px; letter-spacing: -.5px; }
+.modal-title strong { font-weight: 500; }
+.modal-title button { width: 36px; height: 36px; color: var(--muted); }
+.modal-bottom { bottom: 0; border-top: 1px solid var(--rule); font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.modal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.modal-grid .stack + .stack { border-left: 1px solid var(--line); }
+.post-editor-page .stack { display: flex; flex-direction: column; min-width: 0; gap: 17px; padding: 25px 32px; }
+.post-editor-page .field {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    font-weight: 500;
+    line-height: 1.28;
+    font-size: 15px;
+}
+.post-editor-page .field :is(input,textarea,select,.path) {
+    display: block;
     box-sizing: border-box;
-    background: var(--block-bg-color);
+    background: var(--field);
+    color: var(--copy);
+    width: 100%;
+    margin: 0;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    outline: none;
+    padding: 10px 13px;
+    height: 44px;
+    font: 400 15px/1.45 Ubuntu, sans-serif;
 }
-
-.post-editor-page:has(.CodeMirror-fullscreen) .post-editor-actions {
-    position: fixed;
-    left: 0;
-    padding-inline: 20px;
+.post-editor-page .field textarea { min-height: 87px; resize: vertical; overflow: auto !important; }
+.post-editor-page .field :is(input, select, textarea, .path):focus-within { border-color: var(--focus); }
+.post-editor-page .field .path {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    min-width: 0;
+    padding: 0 6px 0 13px;
+    color: var(--muted);
 }
-
-.post-editor-shell .EasyMDEContainer .CodeMirror-fullscreen,
-.post-editor-shell .editor-preview-active-side {
-    bottom: var(--editor-actions-height, calc(76px + env(safe-area-inset-bottom)));
-    min-height: 0;
+.post-editor-page #id_slug {
+    flex: 0 1 auto;
+    min-width: 22px;
+    padding: 0;
+    height: 100%;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    color: var(--ink);
+    font-weight: 500;
 }
+@supports (field-sizing: content) {
+    .post-editor-page #id_slug { field-sizing: content; width: auto !important; }
+}
+#copy-address { width: 32px; height: 32px; margin-left: auto; flex-shrink: 0; }
+#address-note, .editor-errors, .post-editor-page .errorlist { color: var(--copy); font-weight: 400; }
+.editor-errors { border-left: 3px solid #f03c35; padding: 4px 16px; margin-bottom: 15px; }
+.field.cover-field { flex: 1; }
+.cover-img, .post-editor-page .social-art {
+    position: relative;
+    overflow: hidden;
+    border-radius: 12px;
+    width: 100%;
+    background: #39312b;
+}
+.cover-img { flex: 1 0 177px; max-height: 295px; }
+.cover-img img, .post-editor-page .social-art :is(img, .ink) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover-img .change-cover { bottom: 12px; right: 12px; }
+.post-editor-page .pair { display: grid; grid-template-columns: 1fr 1.05fr; gap: 15px; }
+.switches { border-top: 1px solid var(--line); padding-top: 2px; }
+.switches label { display: flex; align-items: center; justify-content: space-between; cursor: pointer; min-height: 50px; font-size: 15px; }
+.switches input[type=checkbox] {
+    appearance: none;
+    width: 37px;
+    height: 22px;
+    border-radius: 44px;
+    background: var(--line);
+    padding: 3px;
+    cursor: pointer;
+    margin: 0;
+    border: 0;
+}
+.switches input::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); }
+.switches input:checked { background: var(--toggle); }
+.switches input:checked::after { transform: translateX(15px); background: var(--paper); }
+.post-editor-page .social-art { display: grid; place-items: center; aspect-ratio: 3/2; color: white; white-space: normal; }
+.post-editor-page button.social-art { cursor: zoom-in; }
+.post-editor-page .social-art .ink { mask-size: 100% 100%; mask-repeat: no-repeat; background: var(--ink); }
+.post-editor-page .social-art [role=status] { padding: 0 20px; }
+.swatches { display: flex; justify-content: space-between; gap: 4px; padding: 5px 6px 0; }
+.swatches button { flex-direction: column; min-width: 49px; gap: 9px; font-size: 13px; font-weight: 400; color: var(--muted); padding: 2px 3px; }
+.swatches i { width: 32px; height: 32px; background: var(--swatch, var(--line)); border-radius: 50%; color: #33332e; }
+.swatches button:hover i { transform: translateY(-1px); }
+.swatches button:not([aria-pressed=true]):not([data-tone=custom]) svg { display: none; }
+.swatches button[aria-pressed=true] i { box-shadow: 0 0 0 3px var(--surface), 0 0 0 4.5px var(--swatch, var(--toggle)); }
+.swatches button[aria-pressed=true] { color: var(--ink); font-weight: 500; }
+.swatches [data-tone=custom][aria-pressed=false] i { background: var(--field); border: 1.5px dashed var(--muted); color: var(--copy); box-sizing: border-box; }
+.custom { display: flex; gap: 8px; margin-top: 8px; }
+.post-editor-page #picker { cursor: pointer; width: 46px; padding: 3px; }
+#cover .stack { padding: 25px; }
+#cover-status { font-size: 14px; color: var(--muted); }
+#cover-status:empty, .samples:empty { display: none; }
+.samples { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; padding: 6px; max-height: 31vh; overflow-y: auto; }
+.samples button { width: 100%; aspect-ratio: 1.36; background: var(--bar); overflow: hidden; border-radius: 12px; }
+.samples button[aria-pressed=true] { outline: 2px solid var(--toggle); outline-offset: 3px; }
+.samples img { width: 100%; height: 100%; object-fit: cover; }
+#zoom .social-art { border-radius: 0; }
+.card-copy { display: flex; flex-direction: column; gap: 9px; padding: 20px 24px 23px; font-size: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.card-copy strong { font-size: 19px; color: var(--ink); font-weight: 500; line-height: 1.3; }
 
-@media (max-width: 700px) {
-    .post-editor-shell .EasyMDEContainer .CodeMirror,
-    .post-editor-shell .EasyMDEContainer .CodeMirror-scroll {
-        min-height: 70vh;
-    }
-
-    .post-editor-page .post-editor-actions button {
-        width: 100%;
-    }
-
-    .post-editor-page #post-editor-status {
-        flex-basis: 100%;
-    }
+@media (max-width: 860px) {
+    .modal-grid { grid-template-columns: 1fr; }
+    #properties { width: 530px; }
+    .modal-grid .stack + .stack { border-left: none; border-top: 1px solid var(--line); }
+    .cover-img { flex-basis: auto; aspect-ratio: 2/1; }
+}
+@media (max-width: 690px) {
+    body.editor-workspace { --top: 60px; --bottom: 65px; --rail: 106px; }
+    .editor-top > div { gap: 10px; padding: 0 17px; }
+    .editor-top .identity { font-size: 17px; gap: 6px; }
+    .editor-top .identity img { width: 27px; height: 27px; }
+    .editor-top .trigger { font-size: 13px; gap: 6px; padding: 0 10px; height: 34px; }
+    .editor-top .trigger svg { width: 16px; }
+    .post-editor-page main { padding-inline: 14px; margin-top: 6px; }
+    .editor-heading { min-height: 192px; padding: 50px 16px 16px; border-radius: 16px; }
+    .editor-heading .headings { width: 100%; }
+    .editor-heading .change-cover { inset: 12px 12px auto auto; padding: 6px; }
+    .editor-heading textarea { font-size: 36px; }
+    .editor-heading #id_subtitle { font-size: 17px; }
+    .post-editor-shell { margin-top: 16px; }
+    .post-editor-shell .editor-toolbar { flex-wrap: wrap; padding: 6px; }
+    /* Allow the text to pass under the sticky toolbar without showing through at the sides. */
+.post-editor-shell .editor-toolbar:not(.fullscreen)::before,
+.post-editor-shell .editor-toolbar:not(.fullscreen)::after {
+    content: "";
+    display: block;
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+}
+.post-editor-shell .editor-toolbar:not(.fullscreen)::before {
+    width: min(100vw, 940px);
+    inset: -10px auto -16px 50%;
+    transform: translateX(-50%);
+    background: linear-gradient(var(--paper) calc(100% - 13px), transparent);
+}
+.post-editor-shell .editor-toolbar:not(.fullscreen)::after {
+    inset: -1px;
+    background: var(--bar);
+    border-radius: inherit;
+    border: 1px solid var(--line);
+    box-shadow: 0 4px 14px #0001;
+}
+.post-editor-shell .editor-toolbar button { width: 12.5%; height: 36px; }
+    .post-editor-shell .editor-toolbar svg { width: 18px; height: 18px; }
+    .post-editor-shell .editor-toolbar :is(i.separator, [data-tool=side-by-side]) { display: none; }
+    .post-editor-shell .EasyMDEContainer .CodeMirror { font-size: 16px; line-height: 1.57; padding: 13px 1px; }
+    .post-editor-page:has(.CodeMirror-fullscreen, .editor-preview-active) .editor-toolbar { width: calc(100% - 28px); }
+    .post-editor-actions > div { padding: 0 16px; gap: 8px; font-size: 13px; justify-content: space-between; }
+    .post-editor-actions kbd { display: none; }
+    .post-editor-page button.primary { font-size: 15px; height: 41px; padding: 0 18px; }
+    .post-editor-page dialog { max-width: calc(100vw - 14px); max-height: calc(100dvh - 20px); }
+    .post-editor-page .stack, #cover .stack { padding: 17px 16px; }
+    .modal-title, .modal-bottom { padding: 12px 16px; font-size: 13px; }
+    .modal-title strong { font-size: 18px; }
+    .post-editor-page .field :is(input, select, textarea) { font-size: 16px; }
+    .swatches { padding-inline: 0; }
+    .swatches button { font-size: 12px; min-width: 42px; }
+}
+@media (max-width: 360px) {
+    .editor-top > div { gap: 4px; padding: 0 10px; }
+    .editor-top .trigger { padding-inline: 8px; }
+    .post-editor-page .field .path, .editor-state { font-size: 12px; }
+    .cover-actions { gap: 5px; }
+    .cover-actions .trigger, .cover-actions .primary { padding-inline: 10px; }
 }

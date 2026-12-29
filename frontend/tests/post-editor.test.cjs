@@ -60,7 +60,8 @@ function setup(options = {}) {
 const png = {name: 'test.png', type: 'image/png', size: 12};
 
 function articleEditor(text = '', selection = '', dataset = {}) {
-    let toolbar, keys, attachments;
+    let toolbar, keys, attachments, renderPreview;
+    const signals = [];
     const listeners = {};
     const previews = [];
     const root = {theme: 'light', getAttribute(name) { return this[name]; }};
@@ -102,12 +103,17 @@ function articleEditor(text = '', selection = '', dataset = {}) {
         focus() {}, on() {},
     };
     class EasyMDE {
-        constructor(options) { this.codemirror = cm; toolbar = options.toolbar; }
+        constructor(options) {
+            this.codemirror = cm;
+            toolbar = options.toolbar;
+            renderPreview = options.previewRender;
+        }
         value() { return cm.text; }
     }
     const listen = (name, callback) => { listeners[name] = callback; };
     const window = {EasyMDE, addEventListener: listen};
     const form = {dataset, isConnected: true, querySelector: () => ({}), addEventListener: listen,
+        elements: {title: field, subtitle: {value: ''}, image: {value: ''}, type: {value: 'blog'}},
         querySelectorAll: selector => selector === '.post-editor-preview-frame' ? previews : [field]};
     const document = {
         documentElement: root,
@@ -123,10 +129,33 @@ function articleEditor(text = '', selection = '', dataset = {}) {
     };
     const inlineAttachment = {editors: {codemirror4: {attach(cm, options) { attachments = options; }}}};
     runInNewContext(readFileSync(join(__dirname, '../static/js/post-editor.js'), 'utf8'),
-        {document, window, EasyMDE, inlineAttachment, MutationObserver, setTimeout() {}, clearTimeout() {}});
-    return {cm, keys, window, attachments, field, listeners, previews, root, form,
+        {document, window, EasyMDE, inlineAttachment, MutationObserver, URLSearchParams,
+            AbortController: class extends AbortController {
+                constructor() { super(); signals.push(this.signal); }
+            },
+            setTimeout() {}, clearTimeout() {}});
+
+    return {cm, keys, window, attachments, field, listeners, previews, root, form, renderPreview, signals,
         click(name) { toolbar.find(b => b.name === name).action({codemirror: cm}); }};
 }
+
+test('reader preview invalidates a pending render when headline, cover or section changes', () => {
+    const {renderPreview, form, signals} = articleEditor();
+    const pane = {};
+    renderPreview('Same body', pane);
+    for (const [field, next] of Object.entries({
+        title: 'Кофе', subtitle: 'Обжарка', image: 'https://img.test/cover.jpg', type: 'notes'
+    })) {
+        const previous = signals.at(-1);
+        assert.equal(renderPreview('Same body', pane), null);
+        assert.equal(previous.aborted, false);
+        form.elements[field].value = next;
+        renderPreview('Same body', pane);
+        assert.equal(previous.aborted, true);
+        assert.equal(signals.at(-1).aborted, false);
+    }
+    assert.equal(signals.length, 5);
+});
 
 test('open previews follow the blog theme until HTMX removes the editor', () => {
     const {root, previews, listeners, form} = articleEditor();
