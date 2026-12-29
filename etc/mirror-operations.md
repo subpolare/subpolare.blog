@@ -18,6 +18,8 @@ Deploy policy: `.agents/skills/deploy/SKILL.md`.
   host key. RU accepts this key only from `5.181.51.194`, denies shell access,
   and permits forwarding only to `127.0.0.1:54324` and `127.0.0.1:8022`.
   An SSH Match rule disables reverse forwarding for this peer.
+  The COM administrator pins the [dedicated SSH client](../ops/tunnel/README.md)
+  in the installed Compose file. Preserve this pin on rebuilds and recovery.
 - RU media sync uses a different key `secrets/media/media_sync`. COM accepts it
   only from `92.51.38.155`, with `restrict` and the forced command
   `/usr/bin/python3 -I /usr/local/libexec/blog-mirror-media-receive.py`.
