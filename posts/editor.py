@@ -135,6 +135,9 @@ def upload_post_image(request):
     url = settings.PEPIC_UPLOAD_URL
     if not url or not settings.PEPIC_UPLOAD_CODE:
         return JsonResponse({"error": "Загрузка не настроена на сервере"}, status=503)
+    # Accept a bare host only when it matches the configured HTTPS media origin.
+    if f"https://{url}" == settings.PEPIC_MEDIA_ORIGIN:
+        url = f"{settings.PEPIC_MEDIA_ORIGIN}/upload/multipart/"
     if urlsplit(url).scheme != "https" or not urlsplit(url).netloc:
         return JsonResponse({"error": "Некорректная настройка хранилища"}, status=503)
     try:
@@ -150,6 +153,9 @@ def upload_post_image(request):
                 return JsonResponse({"error": "Хранилище отклонило загрузку"}, status=502)
             result = response.json()
             uploaded = result.get("uploaded") if isinstance(result, dict) else None
+            # Pepic returns a list even for the single file sent by the editor.
+            if isinstance(uploaded, list) and len(uploaded) == 1:
+                uploaded = uploaded[0]
             if not isinstance(uploaded, str):
                 raise ValueError("Invalid upload response")
             parsed = urlsplit(uploaded)
