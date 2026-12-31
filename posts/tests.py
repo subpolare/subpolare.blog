@@ -522,9 +522,25 @@ class EditorTests(SimpleTestCase):
         self.assertEqual(kwargs["timeout"], (5, 45))
         self.assertIn("no-store", response["Cache-Control"])
 
+    @override_settings(PEPIC_MEDIA_ORIGIN="https://media.example.test", PEPIC_UPLOAD_CODE="fake-test-code")
+    def test_upload_accepts_pepic_single_file_response(self):
+        endpoint = "https://media.example.test/upload/multipart/"
+        image = "https://media.example.test/image.png"
+        for url in ("media.example.test", endpoint):
+            with self.subTest(url=url), self.settings(PEPIC_UPLOAD_URL=url), patch("posts.editor.requests.post") as upload:
+                upstream = upload.return_value.__enter__.return_value
+                upstream.status_code = 201
+                upstream.json.return_value = {"uploaded": [image]}
+                response = self.dispatch(self.request("post", self.upload_url, {"media": self.image()}))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(upload.call_args.args, (endpoint,))
+                self.assertEqual(json.loads(response.content), {"uploaded": image})
+
     @override_settings(PEPIC_UPLOAD_URL="https://media.example.test/upload/multipart/", PEPIC_UPLOAD_CODE="fake-test-code")
     def test_upload_errors_are_safe_and_do_not_forward_upstream_body(self):
         responses = [None, [], {}, {"uploaded": 1}, {"uploaded": "javascript:alert(1)"},
+                     {"uploaded": []}, {"uploaded": [None]}, {"uploaded": ["javascript:alert(1)"]},
+                     {"uploaded": ["https://example.test/a.png", "https://example.test/b.png"]},
                      {"uploaded": "https://example.test/a\n.png"}, {"uploaded": "https://example.test/a)bad.png"}]
         for body in responses:
             with self.subTest(body=body), patch("posts.editor.requests.post") as upload:
@@ -546,9 +562,10 @@ class EditorTests(SimpleTestCase):
                 self.assertEqual(response.status_code, 502)
                 self.assertNotIn(b"private upstream body", response.content)
 
-    @override_settings(PEPIC_UPLOAD_URL="http://media.example.test/upload/multipart/", PEPIC_UPLOAD_CODE="fake-test-code")
-    def test_upload_rejects_plain_http_configuration(self):
-        with patch("posts.editor.requests.post") as upload:
-            response = self.dispatch(self.request("post", self.upload_url, {"media": self.image()}))
-            self.assertEqual(response.status_code, 503)
-            upload.assert_not_called()
+    @override_settings(PEPIC_MEDIA_ORIGIN="https://media.example.test", PEPIC_UPLOAD_CODE="fake-test-code")
+    def test_upload_rejects_plain_http_and_unrelated_bare_hosts(self):
+        for url in ("http://media.example.test/upload/multipart/", "other.example.test"):
+            with self.subTest(url=url), self.settings(PEPIC_UPLOAD_URL=url), patch("posts.editor.requests.post") as upload:
+                response = self.dispatch(self.request("post", self.upload_url, {"media": self.image()}))
+                self.assertEqual(response.status_code, 503)
+                upload.assert_not_called()
